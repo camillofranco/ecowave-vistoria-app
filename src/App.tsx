@@ -3,6 +3,7 @@ import Header from './components/Header';
 import CameraInput from './components/CameraInput';
 import ReplacementForm from './components/ReplacementForm';
 import SignatureInput from './components/SignatureInput';
+import InspectionNotes from './components/InspectionNotes';
 import StopwatchTimer from './components/StopwatchTimer';
 import { db, type DraftSnapshot } from './db/database';
 import { DraftWriter } from './db/drafts';
@@ -32,7 +33,7 @@ import {
 import { motion } from 'framer-motion';
 import { generatePDF, reportFilename } from './utils/pdfGenerator';
 import { EvidenceList, PhotoEvidenceForm } from './components/PhotoEvidenceForm';
-import { acceptTransmitter, changePoint, matchingBefore, pointsFor } from './utils/evidence';
+import { acceptTransmitter, changePoint, matchingBefore, pointsFor, serviceName } from './utils/evidence';
 import type { EvidenceService, PhotoEvidence } from './utils/evidence';
 import { generateAuditPDF } from './utils/auditPdf';
 import AuditForm, { initialAudit, auditReadyForReview } from './components/AuditForm';
@@ -518,6 +519,22 @@ export default function App() {
     if (!validateLocation()) { setStep(0); return; }
     if (!allowDraft && vistoria.tipo_vistoria !== 'Auditoria Ambiental') {
       const entries = vistoria.evidencias || [];
+      if (entries.length && entries.some(e => !services.includes(e.service))) {
+        setFormError('A vistoria tem uma foto de outro serviço. Revise essa foto ou os serviços selecionados na identificação.');
+        return;
+      }
+      if (entries.length) for (const service of services) {
+        const transmitter = { AF: vistoria.dados_gerais?.serial_transmissor_agua, AQ: vistoria.dados_gerais?.serial_transmissor_aq, 'Gás': vistoria.dados_gerais?.serial_transmissor_gas }[service];
+        if (!/^\d+$/.test(transmitter ?? '')) {
+          setFormError('Informe o número do transmissor de ' + serviceName[service] + ' na identificação.');
+          setStep(0);
+          return;
+        }
+        if (!entries.some(e => e.service === service && e.stage === 'initial')) {
+          setFormError('Inclua a foto da leitura inicial do medidor de ' + serviceName[service] + '.');
+          return;
+        }
+      }
       const missing = entries.find(e => e.stage === 'after' && !matchingBefore(e, entries));
       if (missing) {
         setFormError('Inclua a foto anterior do mesmo teste e local para finalizar a vistoria.');
@@ -1465,7 +1482,7 @@ export default function App() {
                     padding: '1.25rem',
                     marginBottom: '1.5rem'
                   }}>
-                    <h3 style={{ margin: '0 0 1rem 0', color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '1.1rem' }}>
+                    <h3 style={{ margin: '0 0 1rem 0', color: 'var(--warning)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '1.1rem' }}>
                       <Gauge size={18} /> Aferição do Hidrômetro AQ (Água Quente)
                     </h3>
 
@@ -1768,15 +1785,7 @@ export default function App() {
             <div className="card">
               <h2>Parecer Técnico & Assinaturas</h2>
               
-              <div className="form-group">
-                <label>Parecer Técnico Final (Obrigatório)</label>
-                <textarea 
-                  rows={5} 
-                  placeholder="Descreva detalhadamente as condições observadas, resultados das verificações e orientações técnicas..."
-                  value={vistoria.parecer_tecnico || ''}
-                  onChange={e => handleUpdate('parecer_tecnico', e.target.value)}
-                />
-              </div>
+              <InspectionNotes visit={vistoria} onChange={handleUpdate} />
 
               {/* 1. Assinatura do Morador / Responsável */}
               <div style={{ backgroundColor: 'var(--background)', padding: '1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid var(--border)' }}>
@@ -1905,7 +1914,7 @@ export default function App() {
             {/* Hidrômetro AQ */}
             {isTipoAQ(vistoria) && (
               <div style={{ backgroundColor: 'var(--background)', padding: '1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid var(--border)' }}>
-                <h3 style={{ margin: '0 0 0.75rem 0', color: '#f59e0b', fontSize: '1rem' }}>
+                <h3 style={{ margin: '0 0 0.75rem 0', color: 'var(--warning)', fontSize: '1rem' }}>
                   🔥 Hidrômetro AQ (Água Quente)
                 </h3>
                 <div className="grid-2">
@@ -1975,15 +1984,7 @@ export default function App() {
           <div className="card">
             <h2>Parecer Técnico & Assinaturas</h2>
             
-            <div className="form-group">
-              <label>Parecer Técnico Final (Obrigatório)</label>
-              <textarea 
-                rows={5} 
-                placeholder="Descreva detalhadamente as condições observadas, resultados dos testes de alto consumo e orientações técnicas..."
-                value={vistoria.parecer_tecnico || ''}
-                onChange={e => handleUpdate('parecer_tecnico', e.target.value)}
-              />
-            </div>
+            <InspectionNotes visit={vistoria} onChange={handleUpdate} />
 
             {/* 1. Assinatura do Morador / Responsável */}
             <div style={{ backgroundColor: 'var(--background)', padding: '1rem', borderRadius: '12px', marginBottom: '1.25rem', border: '1px solid var(--border)' }}>

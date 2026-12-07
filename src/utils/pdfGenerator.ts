@@ -5,13 +5,22 @@ import type { Vistoria, DadosGerais } from '../db/database';
 import { drawOpening, drawReportPhotos, reportPhotos, reportWatermark, type PhotoLink } from './photoReport';
 
 export function reportFilename(v: Partial<Pick<Vistoria, 'condominio' | 'bloco' | 'unidade'>>): string {
-  function clean(value: string | undefined, limit: number) {
-    return (value || '').replace(/[<>:"/\\|?*]/g, ' ').replace(/[\u0000-\u001f]/g, ' ')
-      .replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '').slice(0, limit);
+  function clean(value: string | undefined, maxBytes: number) {
+    const normalized = (value || '').replace(/[<>:"/\\|?*]|\p{Cc}/gu, ' ')
+      .replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '');
+    const encoder = new TextEncoder();
+    let result = '';
+    let bytes = 0;
+    for (const character of normalized) {
+      bytes += encoder.encode(character).length;
+      if (bytes > maxBytes) break;
+      result += character;
+    }
+    return result.replace(/[. ]+$/g, '');
   }
-  const name = clean(v.condominio, 65) || 'Condomínio';
-  const block = clean(v.bloco, 22);
-  const unit = clean(v.unidade, 28);
+  const name = clean(v.condominio, 109) || 'Condomínio';
+  const block = clean(v.bloco, 44);
+  const unit = clean(v.unidade, 64);
   return [name, block && (/^bloco\b/i.test(block) ? block : 'Bloco ' + block),
     unit && (/^(apto|apartamento|unidade)\b/i.test(unit) ? unit : 'Apto ' + unit)]
     .filter(Boolean).join(' - ') + '.pdf';
@@ -22,14 +31,14 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
   doc.setProperties({ title: reportFilename(v).slice(0, -4), author: 'Ecowave', subject: 'Laudo técnico de vistoria' });
   const width = doc.internal.pageSize.getWidth();
   const height = doc.internal.pageSize.getHeight();
-  const margin = 17;
+  const margin = 14.12;
 
-  // Cores Oficiais Ecowave
-  const colorGreen: [number, number, number] = [20, 112, 75]; // #2d8a3c
-  const colorPurple: [number, number, number] = [64, 47, 115]; // #3f3d7a
+  // Cores editoriais do laudo
+  const colorGreen: [number, number, number] = [20, 112, 75];
+  const colorPurple: [number, number, number] = [80, 65, 135];
   const colorLightGray: [number, number, number] = [248, 250, 252];
-  const colorDarkGray: [number, number, number] = [51, 65, 85];
-  const colorBorder: [number, number, number] = [203, 213, 225]; // #cbd5e1
+  const colorDarkGray: [number, number, number] = [27, 38, 46];
+  const colorBorder: [number, number, number] = [201, 209, 209];
 
   const getBase64FromUrl = async (url: string): Promise<string> => {
     if (url.startsWith('data:image/')) return url;
@@ -56,17 +65,21 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     }
   }
 
-  // Rodapé Oficial em todas as páginas
-  const addFooter = (pageNum: number, totalPages: number) => {
-    doc.setPage(pageNum);
-    doc.setDrawColor(...colorBorder);
-    doc.setLineWidth(0.5);
-    doc.line(margin, height - 14, width - margin, height - 14);
-    doc.setFontSize(8);
-    doc.setTextColor(148, 163, 184);
-    doc.setFont('helvetica', 'normal');
-    doc.text('Ecowave - Tecnologia em Medição e Vistorias Técnicas', margin, height - 9);
-    doc.text(`Página ${pageNum} de ${totalPages}`, width - margin, height - 9, { align: 'right' });
+  const footerLocation = [
+    'Ecowave',
+    v.bloco?.trim() && (/^bloco\b/i.test(v.bloco.trim()) ? v.bloco.trim() : 'Bloco ' + v.bloco.trim()),
+    v.unidade?.trim() && (/^unidade\b/i.test(v.unidade.trim()) ? v.unidade.trim() : 'Unidade ' + v.unidade.trim())
+  ].filter(Boolean).join('  ·  ');
+  const addFooter = (pageNum: number, totalPages: number, firstPhotoPage: number) => {
+    const ruleY = height - 18;
+    doc.setDrawColor(...colorBorder).setLineWidth(0.23);
+    doc.line(margin, ruleY, width - margin, ruleY);
+    doc.setFont('helvetica', 'normal').setFontSize(8.7).setTextColor(79, 92, 97);
+    const footer = pageNum < firstPhotoPage ? 'Ecowave  ·  Laudo técnico' : footerLocation;
+    const footerLines = doc.splitTextToSize(footer, width - 2 * margin - 42) as string[];
+    doc.text(footerLines.length > 1 ? footerLines[0] + '…' : footer, margin, ruleY + 7);
+    doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(...colorPurple);
+    doc.text(`Página ${pageNum} de ${totalPages}`, width - margin, ruleY + 7, { align: 'right' });
   };
 
   const isAltoConsumo = v.tipo_vistoria === 'Alto Consumo' || v.tipo_vistoria === 'alto_consumo';
@@ -363,7 +376,8 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
   const dg = v.dados_gerais || ({} as DadosGerais);
   const statusRows: any[] = [];
 
-  if (isAF) {
+  const documented = new Set((v.evidencias || []).filter(e => e.stage === 'initial').map(e => e.service));
+  if (isAF && !documented.has('AF')) {
     statusRows.push([
       { content: 'HIDRÔMETRO AF', styles: { fontStyle: 'bold' as const, fillColor: colorLightGray } },
       { content: (dg.serial_medidor_agua || 'NÃO INFORMADO').toUpperCase(), styles: { fontStyle: 'bold' as const, halign: 'center' as const } },
@@ -372,7 +386,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     ]);
   }
 
-  if (isAQ) {
+  if (isAQ && !documented.has('AQ')) {
     statusRows.push([
       { content: 'HIDRÔMETRO AQ', styles: { fontStyle: 'bold' as const, fillColor: colorLightGray } },
       { content: (dg.serial_medidor_aq || 'NÃO INFORMADO').toUpperCase(), styles: { fontStyle: 'bold' as const, halign: 'center' as const } },
@@ -381,7 +395,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     ]);
   }
 
-  if (isGas) {
+  if (isGas && !documented.has('Gás')) {
     statusRows.push([
       { content: 'MEDIDOR DE GÁS', styles: { fontStyle: 'bold' as const, fillColor: colorLightGray } },
       { content: (dg.serial_medidor_gas || 'NÃO INFORMADO').toUpperCase(), styles: { fontStyle: 'bold' as const, halign: 'center' as const } },
@@ -393,7 +407,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
   if (dg.relogio_parado_verificado) {
     statusRows.push([
       { content: 'TESTE DE ESTANQUEIDADE', styles: { fontStyle: 'bold' as const, fillColor: colorLightGray } },
-      { content: 'EM CONFORMIDADE (RELÓGIO TOTALMENTE PARADO)', styles: { fontStyle: 'bold' as const, textColor: colorGreen, colSpan: 3 } }
+      { content: 'EM CONFORMIDADE (RELÓGIO TOTALMENTE PARADO)', styles: { fontStyle: 'bold' as const, textColor: colorGreen }, colSpan: 3 }
     ]);
   }
 
@@ -417,123 +431,67 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
         0: { cellWidth: 42, fontStyle: 'bold' },
         1: { cellWidth: 45 },
         2: { cellWidth: 42, fontStyle: 'bold' },
-        3: { cellWidth: 45 }
+        3: { cellWidth: width - 2 * margin - 129 }
       }
     });
     currentY = ((doc as any).lastAutoTable?.finalY || currentY + 20) + 7;
   }
 
-  ensureRoom(35);
-  doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...colorPurple);
-  doc.text('Parecer técnico', margin, currentY);
-  currentY += 8;
-  doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...colorDarkGray);
-  const parecer = doc.splitTextToSize(v.parecer_tecnico || 'Parecer técnico ainda não informado.', width - 2 * margin) as string[];
-  for (const line of parecer) {
-    ensureRoom(5);
-    doc.text(line, margin, currentY);
-    currentY += 4.8;
+  // Fechamento da vistoria. O parecer é a observação editada junto às assinaturas.
+  doc.setFont('helvetica', 'normal').setFontSize(12.2);
+  const notes = doc.splitTextToSize(v.parecer_tecnico?.trim() || 'Sem observações registradas.', width - 2 * margin) as string[];
+  ensureRoom(18);
+  doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(...colorPurple);
+  doc.text('Observações', margin, currentY);
+  currentY += 8.8;
+  doc.setFont('helvetica', 'normal').setFontSize(12.2).setTextColor(...colorDarkGray);
+  for (const note of notes) {
+    ensureRoom(5.25);
+    doc.text(note, margin, currentY);
+    currentY += 5.25;
   }
-  currentY += 7;
-  ensureRoom(57);
-  // --- BLOCO DE ASSINATURAS OFICIAIS COM NOMES DISCRIMINADOS ---
-  const sigBoxW = (width - (margin * 2) - 10) / 2;
-  const clientSigX = margin;
-  const techSigX = margin + sigBoxW + 10;
-  const sigBoxH = 47;
+  currentY += 5.5;
 
-  // Caixa de Assinatura do Morador / Responsável
-  doc.setFillColor(...colorLightGray);
-  doc.setDrawColor(...colorBorder);
-  doc.roundedRect(clientSigX, currentY, sigBoxW, sigBoxH, 2, 2, 'FD');
-
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...colorPurple);
-  doc.text('ASSINATURA DO MORADOR / RESPONSÁVEL', clientSigX + 4, currentY + 6);
-  
-  doc.setFontSize(6.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100);
-  doc.text('Declaro que acompanhei a vistoria e recebi este laudo.', clientSigX + 4, currentY + 10);
-
-  // Imagem da Assinatura do Cliente
-  const clientSig = v.assinatura_cliente || v.assinatura;
-  if (clientSig && clientSig.includes('base64,')) {
-    try {
-      doc.addImage(clientSig, 'PNG', clientSigX + (sigBoxW - 55) / 2, currentY + 11, 55, 17);
-    } catch (e) {
-      console.warn('Erro ao renderizar assinatura do cliente no PDF', e);
+  const gap = 8.8;
+  const signatureWidth = (width - 2 * margin - gap) / 2;
+  const signers = [
+    { label: 'RESPONSÁVEL PELO RELATÓRIO', name: v.tecnico, image: v.assinatura_tecnico, x: margin },
+    { label: 'CLIENTE', name: v.responsavel_unidade, image: v.assinatura_cliente || v.assinatura, x: margin + signatureWidth + gap }
+  ];
+  doc.setFont('helvetica', 'bold').setFontSize(12);
+  const names = signers.map(signer => doc.splitTextToSize(signer.name?.trim() || 'Nome não informado', signatureWidth) as string[]);
+  ensureRoom(40 + Math.max(...names.map(lines => lines.length)) * 5);
+  doc.setDrawColor(...colorBorder).setLineWidth(0.23);
+  doc.line(margin, currentY, width - margin, currentY);
+  doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(...colorPurple);
+  doc.text('Assinaturas', margin, currentY + 9);
+  signers.forEach((signer, index) => {
+    doc.setFont('helvetica', 'bold').setFontSize(8.2).setTextColor(79, 92, 97);
+    doc.text(signer.label, signer.x, currentY + 17, { charSpace: 0.2 });
+    if (signer.image?.includes('base64,')) {
+      try {
+        const signature = doc.getImageProperties(signer.image);
+        const scale = Math.min((signatureWidth - 2) / signature.width, 16.2 / signature.height);
+        const w = signature.width * scale;
+        const h = signature.height * scale;
+        doc.addImage(signer.image, signature.fileType, signer.x, currentY + 32.5 - h, w, h, undefined, 'FAST');
+      } catch {
+        throw new Error('Não foi possível abrir a assinatura de ' + signer.label.toLocaleLowerCase('pt-BR') + '. Registre-a novamente na vistoria.');
+      }
     }
-  }
+    doc.setDrawColor(...colorBorder).setLineWidth(0.23);
+    doc.line(signer.x, currentY + 33, signer.x + signatureWidth, currentY + 33);
+    doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...colorDarkGray);
+    doc.text(names[index], signer.x, currentY + 39.5);
+  });
 
-  // Linha de Assinatura do Cliente
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.5);
-  doc.line(clientSigX + 6, currentY + 31, clientSigX + sigBoxW - 6, currentY + 31);
-
-  // Nome e Cargo do Morador / Responsável
-  doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...colorDarkGray);
-  const nomeMorador = (v.responsavel_unidade && v.responsavel_unidade.trim()) 
-    ? v.responsavel_unidade.toUpperCase() 
-    : 'MORADOR / RESPONSÁVEL PELA UNIDADE';
-  doc.text(nomeMorador, clientSigX + sigBoxW / 2, currentY + 36, { align: 'center', maxWidth: sigBoxW - 6 });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(100);
-  doc.text('Acompanhante / Recebimento da Vistoria', clientSigX + sigBoxW / 2, currentY + 41, { align: 'center' });
-
-  // Caixa de Assinatura do Técnico Responsável
-  doc.setFillColor(...colorLightGray);
-  doc.setDrawColor(...colorBorder);
-  doc.roundedRect(techSigX, currentY, sigBoxW, sigBoxH, 2, 2, 'FD');
-
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...colorPurple);
-  doc.text('ASSINATURA DO TÉCNICO RESPONSÁVEL', techSigX + 4, currentY + 6);
-  
-  doc.setFontSize(6.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100);
-  doc.text('Atesto a execução técnica das análises descritas.', techSigX + 4, currentY + 10);
-
-  // Imagem da Assinatura do Técnico
-  const techSig = v.assinatura_tecnico;
-  if (techSig && techSig.includes('base64,')) {
-    try {
-      doc.addImage(techSig, 'PNG', techSigX + (sigBoxW - 55) / 2, currentY + 11, 55, 17);
-    } catch (e) {
-      console.warn('Erro ao renderizar assinatura do técnico no PDF', e);
-    }
-  }
-
-  // Linha de Assinatura do Técnico
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.5);
-  doc.line(techSigX + 6, currentY + 31, techSigX + sigBoxW - 6, currentY + 31);
-
-  // Nome e Cargo do Técnico Responsável
-  doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...colorDarkGray);
-  const nomeTecnico = (v.tecnico && v.tecnico.trim()) 
-    ? v.tecnico.toUpperCase() 
-    : 'TÉCNICO RESPONSÁVEL ECOWAVE';
-  doc.text(nomeTecnico, techSigX + sigBoxW / 2, currentY + 36, { align: 'center', maxWidth: sigBoxW - 6 });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(100);
-  doc.text('Ecowave Tecnologia e Medições', techSigX + sigBoxW / 2, currentY + 41, { align: 'center' });
-
+  const firstPhotoPage = doc.getNumberOfPages() + 1;
   drawReportPhotos(doc, v, logoBase64, photos, links);
-  const totalPages = (doc as any).internal.getNumberOfPages();
+  const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
     reportWatermark(doc, logoBase64);
-    addFooter(i, totalPages);
+    addFooter(i, totalPages, firstPhotoPage);
   }
 
   const outputUri = doc.output('datauristring');

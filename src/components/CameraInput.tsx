@@ -89,12 +89,12 @@ const CameraInput: React.FC<CameraInputProps> = ({ label, onPhotoTaken, initialV
           className="photo-dialog"
           aria-label={label}
           ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
-          onCancel={() => setShowModal(false)}
-          onClick={e => { if (e.target === e.currentTarget) setShowModal(false); }}
+          onClose={() => setShowModal(false)}
+          onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
         >
-          <button type="button" className="photo-close" onClick={() => setShowModal(false)} autoFocus>
-            <X size={18} /> Fechar
-          </button>
+          <form method="dialog" className="photo-dialog-actions">
+            <button type="submit" className="photo-close" autoFocus><X size={18} /> Fechar</button>
+          </form>
           <figure>
             <img src={preview} alt={label} />
             <figcaption>{label}</figcaption>

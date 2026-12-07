@@ -42,9 +42,24 @@ describe('rascunho transacional',()=>{
  });
  it('pausa e recuperação preservam fotos, assinatura, UID, data, hora e etapa',async()=>{
   await db.rascunhos.put(snap());const user=userEvent.setup();render(<App/>);await screen.findByRole('heading',{name:'Vistoria pausada'});await user.click(screen.getByRole('button',{name:'Retomar Vistoria'}));
-  await waitFor(()=>expect(document.querySelector('textarea')).toBeTruthy());await user.clear(document.querySelector('textarea')!);await user.type(document.querySelector('textarea')!,'Novo parecer');await user.click(screen.getByRole('button',{name:'Pausar Vistoria'}));await screen.findByRole('heading',{name:'Vistoria pausada'});
-  const saved=await db.rascunhos.get('active');expect(saved?.paused).toBe(true);expect(saved?.step).toBe(3);expect(saved?.vistoria).toMatchObject({...snap().vistoria,parecer_tecnico:'Novo parecer'});
-  cleanup();render(<App/>);await screen.findByRole('heading',{name:'Vistoria pausada'});await user.click(screen.getByRole('button',{name:'Retomar Vistoria'}));expect(document.querySelector('textarea')).toHaveValue('Novo parecer');
+  const findings = await screen.findByLabelText(/^Constatação técnica/);
+  const notes = screen.getByLabelText(/^Observações e parecer técnico/);
+  expect(findings).toHaveValue('');
+  await user.type(findings, 'Leituras conferidas');
+  await user.clear(notes);
+  await user.type(notes, 'Novo parecer');
+  await user.click(screen.getByRole('button',{name:'Pausar Vistoria'}));
+  await screen.findByRole('heading',{name:'Vistoria pausada'});
+  const saved=await db.rascunhos.get('active');
+  expect(saved?.paused).toBe(true);
+  expect(saved?.step).toBe(3);
+  expect(saved?.vistoria).toMatchObject({...snap().vistoria,constatacao_tecnica:'Leituras conferidas',parecer_tecnico:'Novo parecer'});
+  cleanup();
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Vistoria pausada'});
+  await user.click(screen.getByRole('button',{name:'Retomar Vistoria'}));
+  expect(screen.getByLabelText(/^Constatação técnica/)).toHaveValue('Leituras conferidas');
+  expect(screen.getByLabelText(/^Observações e parecer técnico/)).toHaveValue('Novo parecer');
  });
  it('quota visível não afirma salvo; retry conserva formulário',async()=>{
   const user=userEvent.setup();render(<App/>);await screen.findByPlaceholderText('Nome do Condomínio');const spy=vi.spyOn(db.rascunhos,'put').mockRejectedValue(new Error('QuotaExceededError'));

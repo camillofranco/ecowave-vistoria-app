@@ -201,6 +201,7 @@ export interface Vistoria {
   testes: TesteLeitura[];
   ponto_consumo?: PontoConsumo;
   dados_gerais: DadosGerais;
+  constatacao_tecnica?: string;
   parecer_tecnico: string;
   assinatura_cliente?: string;
   assinatura_tecnico?: string;

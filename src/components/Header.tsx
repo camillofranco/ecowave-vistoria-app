@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import React, { useState, useEffect, useCallback } from 'react';
 import logo from '../assets/logo.png';
-import { Info, RefreshCw, X, CheckCircle2, Zap, AlertCircle, Sun, Moon, Laptop } from 'lucide-react';
+import { Info, RefreshCw, X, Sun, Moon, Laptop } from 'lucide-react';
 
 const CURRENT_LOCAL_VERSION = '2.9.0';
 const NATIVE_OFFLINE = Capacitor.isNativePlatform();
@@ -165,228 +165,45 @@ const Header: React.FC<{ hasUnsavedChanges?: boolean }> = ({ hasUnsavedChanges =
         </div>
       </header>
 
-      {/* Pop-up / Modal */}
       {showModal && (
-        <div 
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            width: '100vw',
-            height: '100vh',
-            backgroundColor: 'rgba(15, 23, 42, 0.85)',
-            zIndex: 99999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-            boxSizing: 'border-box'
-          }}
-          onClick={() => !updating && setShowModal(false)}
+        <dialog
+          className="version-dialog"
+          aria-labelledby="version-title"
+          ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
+          onCancel={e => { if (updating) e.preventDefault(); }}
+          onClose={() => setShowModal(false)}
         >
-          <div 
-            style={{
-              backgroundColor: 'var(--surface)',
-              borderRadius: '16px',
-              width: '100%',
-              maxWidth: '440px',
-              padding: '1.5rem',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
-              border: hasNewUpdate ? '2px solid #10b981' : '1px solid var(--border)',
-              position: 'relative'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Fechar */}
-            {!updating && (
-              <button 
-                onClick={() => setShowModal(false)}
-                aria-label="Fechar atualizações"
-                style={{
-                  position: 'absolute',
-                  top: '16px',
-                  right: '16px',
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '4px',
-                  width: 'auto',
-                  margin: 0
-                }}
-              >
-                <X size={20} aria-hidden="true" />
+          <div className="version-heading">
+            <h2 id="version-title">{hasNewUpdate ? 'Atualização disponível' : 'Versão instalada'}</h2>
+            <form method="dialog">
+              <button className="secondary" type="submit" disabled={updating} aria-label="Fechar atualizações"><X size={19} /></button>
+            </form>
+          </div>
+          <p className="version-number">Ecowave Vistorias {hasNewUpdate ? remoteData?.version : CURRENT_LOCAL_VERSION}</p>
+          <ul className="version-changes">
+            {changelogItems.map(item => <li key={item}>{item}</li>)}
+          </ul>
+          {NATIVE_OFFLINE && <p className="version-help">A interface fica neste aparelho. As atualizações são instaladas por APK.</p>}
+          <div className="version-actions">
+            {hasNewUpdate && (
+              <button type="button" onClick={handleApplyUpdate} disabled={updating}>
+                <RefreshCw size={18} className={updating ? 'spin' : ''} />
+                {updating ? 'Instalando atualização…' : 'Instalar atualização'}
               </button>
             )}
-
-            {/* Cabeçalho */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '1rem' }}>
-              <div style={{
-                backgroundColor: hasNewUpdate ? 'rgba(16, 185, 129, 0.15)' : 'rgba(45, 138, 60, 0.15)',
-                color: hasNewUpdate ? '#10b981' : 'var(--primary)',
-                padding: '10px',
-                borderRadius: '12px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}>
-                <Zap size={24} />
-              </div>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text)' }}>
-                  {hasNewUpdate ? '🎉 Nova Atualização Disponível!' : 'Central de Atualizações'}
-                </h3>
-                <span style={{ fontSize: '0.8rem', color: hasNewUpdate ? '#10b981' : 'var(--primary)', fontWeight: 'bold' }}>
-                  {hasNewUpdate ? `Nova Versão: v${remoteData?.version}` : `Versão Atual: v${CURRENT_LOCAL_VERSION}`}
-                </span>
-              </div>
-            </div>
-
-            {/* Status do App */}
-            {hasNewUpdate ? (
-              <div style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                padding: '0.75rem',
-                borderRadius: '10px',
-                marginBottom: '1rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                color: '#10b981',
-                fontSize: '0.8rem'
-              }}>
-                <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                <span>Uma versão mais recente com o novo Seletor de Temas está pronta!</span>
-              </div>
-            ) : (
-              <div style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                padding: '0.75rem',
-                borderRadius: '10px',
-                marginBottom: '1rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                color: '#10b981',
-                fontSize: '0.85rem'
-              }}>
-                <CheckCircle2 size={20} color="#10b981" style={{ flexShrink: 0 }} />
-                <div>
-                  <strong style={{ display: 'block' }}>Versão instalada</strong>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Ecowave Vistorias {CURRENT_LOCAL_VERSION}.</span>
-                </div>
-              </div>
+            <form method="dialog">
+              <button type="submit" className={hasNewUpdate ? 'secondary' : ''} disabled={updating}>
+                {hasNewUpdate ? 'Agora não' : 'Concluir'}
+              </button>
+            </form>
+            {!NATIVE_OFFLINE && !hasNewUpdate && (
+              <button type="button" className="secondary" onClick={() => void checkUpdates(true)} disabled={checking}>
+                <RefreshCw size={16} className={checking ? 'spin' : ''} />
+                {checking ? 'Verificando…' : 'Verificar atualizações'}
+              </button>
             )}
-
-            {/* Lista de Novidades */}
-            <div style={{
-              backgroundColor: 'var(--background)',
-              padding: '1rem',
-              borderRadius: '12px',
-              border: '1px solid var(--border)',
-              marginBottom: '1.25rem',
-              maxHeight: '200px',
-              overflowY: 'auto'
-            }}>
-              <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '0.85rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                {hasNewUpdate ? 'Novidades Desta Nova Versão:' : 'Melhorias Desta Versão:'}
-              </h4>
-              <ul style={{ margin: 0, paddingLeft: '0', listStyle: 'none' }}>
-                {changelogItems.map((item, idx) => (
-                  <li key={idx} style={{ 
-                    display: 'flex', 
-                    alignItems: 'flex-start', 
-                    gap: '8px', 
-                    fontSize: '0.8rem', 
-                    marginBottom: '8px',
-                    lineHeight: '1.3',
-                    color: 'var(--text)'
-                  }}>
-                    <CheckCircle2 size={15} color="#10b981" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Ações Inteligentes */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {hasNewUpdate ? (
-                <>
-                  <button 
-                    onClick={handleApplyUpdate}
-                    disabled={updating}
-                    style={{
-                      backgroundColor: '#10b981',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      fontWeight: '600',
-                      padding: '12px',
-                      fontSize: '0.95rem'
-                    }}
-                  >
-                    <RefreshCw size={18} className={updating ? 'spin' : ''} />
-                    <span>{updating ? 'Instalando Atualização...' : '🚀 Instalar Nova Versão Agora'}</span>
-                  </button>
-
-                  {!updating && (
-                    <button 
-                      onClick={() => setShowModal(false)}
-                      className="secondary"
-                      style={{ margin: 0, border: 'none', background: 'transparent', color: 'var(--text-muted)' }}
-                    >
-                      Lembrar Mais Tarde
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <button 
-                    onClick={() => setShowModal(false)}
-                    style={{
-                      backgroundColor: 'var(--primary)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      fontWeight: '600',
-                      padding: '12px',
-                      fontSize: '0.95rem'
-                    }}
-                  >
-                    <CheckCircle2 size={18} />
-                    <span>Entendido, Continuar</span>
-                  </button>
-
-                  <button 
-                    onClick={handleApplyUpdate}
-                    disabled={updating || checking}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-muted)',
-                      fontSize: '0.75rem',
-                      cursor: 'pointer',
-                      padding: '6px',
-                      margin: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '4px'
-                    }}
-                  >
-                    <RefreshCw size={12} className={updating || checking ? 'spin' : ''} />
-                    <span>Forçar Verificação na Nuvem</span>
-                  </button>
-                </>
-              )}
-            </div>
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );

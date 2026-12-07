@@ -118,8 +118,8 @@ export function PhotoEvidenceForm({ entry, entries, services, onChange, onSave, 
       <h1>Registro fotográfico</h1><span>Foto {position} de {total}</span></header>
     <fieldset disabled={working}>
       <div className="evidence-heading">
-        {services.length > 1 ? <label className="evidence-service">Serviço<select value={entry.service} onChange={ev => { const s = ev.target.value as EvidenceService; switchPoint(s, pointsFor(s)[0]); }}>
-          {services.map(s => <option key={s} value={s}>{serviceName[s]}</option>)}</select></label>
+        {services.length > 1 || !services.includes(entry.service) ? <label className="evidence-service">Serviço<select value={entry.service} onChange={ev => { const s = ev.target.value as EvidenceService; switchPoint(s, pointsFor(s)[0]); }}>
+          {!services.includes(entry.service) && <option value={entry.service} disabled>{serviceName[entry.service]} · serviço removido</option>}{services.map(s => <option key={s} value={s}>{serviceName[s]}</option>)}</select></label>
           : <p className="evidence-kicker">{serviceName[entry.service]}</p>}
         <label className="evidence-point">Ponto de consumo<select value={entry.point} onChange={ev => switchPoint(entry.service, ev.target.value)}>
           {pointsFor(entry.service).map(p => <option key={p}>{p}</option>)}

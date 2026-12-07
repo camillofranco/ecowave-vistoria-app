@@ -13,7 +13,7 @@ test('finalizar duas vistorias novas não sobrescreve registro, data, foto ou as
  await page.goto('/'); await start(page);
  await page.getByRole('button',{name:'Finalizar Vistoria'}).click();
  await expect(page.getByRole('alert')).toContainText('parecer técnico');
- await page.locator('textarea').fill('Parecer de teste');
+ await page.getByLabel(/^Observações e parecer técnico/).fill('Parecer de teste');
  const canvas=page.locator('canvas').first(); await canvas.scrollIntoViewIfNeeded();
  const box=(await canvas.boundingBox())!;
  for(let i=0;i<6;i++){await page.mouse.move(box.x+20,box.y+30+i*12);await page.mouse.down();await page.mouse.move(box.x+150,box.y+40+i*12,{steps:8});await page.mouse.up();}
@@ -26,7 +26,7 @@ test('finalizar duas vistorias novas não sobrescreve registro, data, foto ou as
  await page.clock.setSystemTime(new Date('2026-11-14T15:30:00Z'));
  await page.getByRole('button',{name:'Nova Vistoria',exact:true}).click();
  await expect(page.getByPlaceholder('Nome do Condomínio')).toHaveValue('');
- await start(page,'102');await page.locator('textarea').fill('Segundo parecer');
+ await start(page,'102');await page.getByLabel(/^Observações e parecer técnico/).fill('Segundo parecer');
  await page.getByRole('button',{name:'Finalizar Vistoria'}).dblclick();
  await expect(page.getByRole('heading',{name:'Histórico de Vistorias'})).toBeVisible();
  rows=await records(page);expect(rows).toHaveLength(2);expect(rows[0]).toEqual(first);
@@ -34,17 +34,17 @@ test('finalizar duas vistorias novas não sobrescreve registro, data, foto ou as
  await page.reload();await page.getByRole('button',{name:'Ver Histórico'}).click();expect(await records(page)).toHaveLength(2);
 });
 test('editar conserva data original; Nova Vistoria não reutiliza id',async({page})=>{
- await page.goto('/');await start(page);await page.locator('textarea').fill('Original');await page.getByRole('button',{name:'Finalizar Vistoria'}).click();
+ await page.goto('/');await start(page);await page.getByLabel(/^Observações e parecer técnico/).fill('Original');await page.getByRole('button',{name:'Finalizar Vistoria'}).click();
  await expect(page.getByRole('heading',{name:'Histórico de Vistorias'})).toBeVisible();const old=(await records(page))[0];
  await page.getByRole('button',{name:'Editar',exact:true}).click();await expect(page.getByRole('status')).toContainText('Editando');
  await expect(page.locator('input[type=date]')).toHaveValue(old.data);
  page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Nova Vistoria',exact:true}).click();
- await start(page,'202');await page.locator('textarea').fill('Novo');await page.getByRole('button',{name:'Finalizar Vistoria'}).click();await expect(page.getByRole('heading',{name:'Histórico de Vistorias'})).toBeVisible();expect(await records(page)).toHaveLength(2);
+ await start(page,'202');await page.getByLabel(/^Observações e parecer técnico/).fill('Novo');await page.getByRole('button',{name:'Finalizar Vistoria'}).click();await expect(page.getByRole('heading',{name:'Histórico de Vistorias'})).toBeVisible();expect(await records(page)).toHaveLength(2);
 });
 test('falha de armazenamento mantém formulário e permite nova tentativa',async({page})=>{
- await page.goto('/');await start(page);await page.locator('textarea').fill('Não perder');
+ await page.goto('/');await start(page);await page.getByLabel(/^Observações e parecer técnico/).fill('Não perder');
  await page.evaluate(async()=>{const {db}=await import('/src/db/database.ts');const original=db.vistorias.put.bind(db.vistorias);db.vistorias.put=async()=>{db.vistorias.put=original;throw new Error('QuotaExceededError de teste');};});
- await page.getByRole('button',{name:'Finalizar Vistoria'}).click();await expect(page.getByRole('alert')).toContainText('Seus dados continuam');await expect(page.locator('textarea')).toHaveValue('Não perder');
+ await page.getByRole('button',{name:'Finalizar Vistoria'}).click();await expect(page.getByRole('alert')).toContainText('Seus dados continuam');await expect(page.getByLabel(/^Observações e parecer técnico/)).toHaveValue('Não perder');
  await page.getByRole('button',{name:'Finalizar Vistoria'}).click();await expect(page.getByRole('heading',{name:'Histórico de Vistorias'})).toBeVisible();expect(await records(page)).toHaveLength(1);
 });
 test('nova vistoria pode ser cancelada sem descartar o formulário',async({page})=>{
