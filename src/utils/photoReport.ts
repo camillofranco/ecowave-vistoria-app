@@ -1,4 +1,5 @@
 import { GState, type jsPDF } from 'jspdf';
+import reportBrand from '../assets/marca-laudo.png?inline';
 import type { Vistoria } from '../db/database';
 import { evidenceLiters, formatQuantity, matchingBefore, procedureLabel, serviceName, type EvidenceService } from './evidence';
 
@@ -10,9 +11,7 @@ const muted: RGB = [79, 92, 97];
 const line: RGB = [201, 209, 209];
 const pale: RGB = [247, 250, 247];
 const mm = (points: number) => points * 25.4 / 72;
-const margin = mm(40);
 const pageW = 210;
-const col = pageW - 2 * margin;
 
 type Metric = { label: string; value: string };
 type ReportPhoto = {
@@ -135,12 +134,13 @@ function fitImage(doc: jsPDF, image: string, x: number, y: number, width: number
   return { x: left, y: top, w, h };
 }
 
-export function reportWatermark(doc: jsPDF, logo: string) {
+export function reportWatermark(doc: jsPDF, logo: string, photographic = false) {
   if (!logo) return;
   doc.saveGraphicsState();
   try {
-    doc.setGState(new GState({ opacity: 0.035 }));
-    fitImage(doc, logo, 56, 132, 98, 33);
+    doc.setGState(new GState({ opacity: photographic ? 0.095 : 0.035 }));
+    const w = mm(photographic ? 320 : 295), h = w * 318 / 1047;
+    fitImage(doc, reportBrand, (pageW - w) / 2, (doc.internal.pageSize.getHeight() - h) / 2, w, h);
   } finally { doc.restoreGraphicsState(); }
 }
 
@@ -383,7 +383,9 @@ function stamp(p: ReportPhoto): string {
 
 export function drawReportPhotos(doc: jsPDF, v: Vistoria, logo: string, photos: ReportPhoto[], pending: PhotoLink[]) {
   const pages: number[] = [];
-  const bottom = 266;
+  const margin = mm(44);
+  const col = pageW - 2 * margin;
+  const bottom = mm(754);
   const white: RGB = [255, 255, 255];
 
   for (const [index, p] of photos.entries()) {
@@ -394,7 +396,7 @@ export function drawReportPhotos(doc: jsPDF, v: Vistoria, logo: string, photos: 
       doc.text('REGISTRO FOTOGRÁFICO' + (continued ? ' · CONTINUAÇÃO' : ''), margin, 32.1);
       text(doc, 10.5, purple, true);
       doc.text('Foto ' + (index + 1) + ' de ' + photos.length, pageW - margin, 32.1, { align: 'right' });
-      return 43.7;
+      return 43.7 + mm(4.0);
     };
 
     let y = startSheet();
@@ -448,12 +450,12 @@ export function drawReportPhotos(doc: jsPDF, v: Vistoria, logo: string, photos: 
       const valueH = Math.max(0, ...cells.map(c => c.values.length * 5.3));
       return { cells, cellW, labelH, h: cells.length ? 5.9 + labelH + valueH : 0 };
     }
-    const reserve = p.metrics.length ? caption(minBand).h + 2.4 : 0;
+    const reserve = p.metrics.length ? caption(minBand).h + 5.8 : 0;
     if (bottom - y - reserve < 55) y = startSheet(true);
     const time = stamp(p);
     text(doc, 10, muted);
     doc.text(time, margin, y);
-    y += 5.6;
+    y += 6.15;
 
     let image: ReturnType<typeof doc.getImageProperties>;
     try {
@@ -462,11 +464,12 @@ export function drawReportPhotos(doc: jsPDF, v: Vistoria, logo: string, photos: 
     } catch {
       throw new Error('Não foi possível abrir a ' + photoName(index + 1) + ' para gerar o laudo. Confira essa imagem na vistoria.');
     }
-    const imageScale = Math.min(col / image.width, (bottom - y - reserve) / image.height);
+    const imageScale = Math.min((col - mm(2)) / image.width, (bottom - y - reserve) / image.height);
     const imageW = image.width * imageScale;
     const imageH = image.height * imageScale;
     const left = (pageW - imageW) / 2;
-    // Anchor the evidence to the metadata; retain every pixel of a portrait or landscape.
+    // Center landscape evidence on the page. A long caption or a tall portrait constrains that center.
+    y = Math.max(y, Math.min(mm(421) - imageH / 2, bottom - reserve - imageH));
     try {
       doc.addImage(p.image, image.fileType, left, y, imageW, imageH, undefined, 'FAST');
     } catch {
@@ -479,10 +482,10 @@ export function drawReportPhotos(doc: jsPDF, v: Vistoria, logo: string, photos: 
     const badgeW = doc.getTextWidth(time) + 6;
     const scale = Math.min(1, imageW / (badgeW + 3.4), imageH / 11);
     const bx = left + imageW - (badgeW + 1.7) * scale;
-    const by = y + imageH - 9 * scale;
+    const by = y + imageH - 10.5 * scale;
     doc.saveGraphicsState();
     doc.setGState(new GState({ opacity: 0.76 }));
-    doc.setFillColor(18, 22, 23).roundedRect(bx, by, badgeW * scale, 7.3 * scale, 1.25 * scale, 1.25 * scale, 'F');
+    doc.setFillColor(18, 22, 23).roundedRect(bx, by, badgeW * scale, 8.5 * scale, 1.25 * scale, 1.25 * scale, 'F');
     doc.restoreGraphicsState();
     text(doc, 10.5 * scale, white, true);
     doc.text(time, bx + 3 * scale, by + 5 * scale);

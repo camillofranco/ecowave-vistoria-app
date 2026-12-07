@@ -141,7 +141,8 @@ test('preserva histórico e registra e compartilha a vistoria de água e gás co
   const path = info.outputPath('laudo-demonstrativo.pdf');
   await pdf.saveAs(path);
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const report = await getDocument({ data: new Uint8Array(await readFile(path)), useSystemFonts: true }).promise;
+  const loadingTask = getDocument({ data: new Uint8Array(await readFile(path)), useSystemFonts: true });
+  const report = await loadingTask.promise;
   const pages: string[] = [];
   for (let i = 1; i <= report.numPages; i++) {
     const content = await (await report.getPage(i)).getTextContent();
@@ -153,6 +154,6 @@ test('preserva histórico e registra e compartilha a vistoria de água e gás co
   expect(pages[0]).toMatch(/128,352/);
   expect(pages.some(t => t.includes('38,5') && t.includes('42'))).toBe(true);
   expect(pages.some(t => t.includes('Suíte 2') && /Teste de consumo/i.test(t))).toBe(true);
-  await report.destroy();
+  await loadingTask.destroy();
   await info.attach('Laudo demonstrativo', { path, contentType: 'application/pdf' });
 });

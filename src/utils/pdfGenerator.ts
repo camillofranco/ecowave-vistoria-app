@@ -490,7 +490,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
-    reportWatermark(doc, logoBase64);
+    reportWatermark(doc, logoBase64, i >= firstPhotoPage);
     addFooter(i, totalPages, firstPhotoPage);
   }
 
