@@ -1,3 +1,4 @@
+import type { PhotoEvidence } from "../utils/evidence";
 import Dexie, { type Table } from 'dexie';
 
 export interface ImagemVistoria {
@@ -169,6 +170,8 @@ export interface TrocaEquipamentoItem {
 }
 
 export interface Vistoria {
+  evidencias?: PhotoEvidence[];
+  evidencia_em_edicao?: PhotoEvidence;
   id?: number;
   inspection_uid?: string;
   portal_unit_id?: string;
@@ -205,13 +208,27 @@ export interface Vistoria {
   createdAt: number;
 }
 
+export interface DraftSnapshot {
+  key: "active";
+  vistoria: Partial<Vistoria>;
+  step: number;
+  started: boolean;
+  paused: boolean;
+  updatedAt: number;
+}
+
 export class EcowaveDatabase extends Dexie {
   vistorias!: Table<Vistoria>;
+  rascunhos!: Table<DraftSnapshot, string>;
 
-  constructor() {
-    super('EcowaveDatabase');
+  constructor(name = 'EcowaveDatabase') {
+    super(name);
     this.version(4).stores({
       vistorias: '++id, data, condominio, tecnico, unidade, createdAt'
+    });
+    this.version(5).stores({
+      vistorias: '++id, data, condominio, tecnico, unidade, createdAt',
+      rascunhos: 'key, updatedAt'
     });
   }
 }

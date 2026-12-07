@@ -14,6 +14,14 @@ O PDF produzido no aparelho é um registro de campo; a validação profissional 
 
 Vistorias ainda não enviadas ficam apenas no IndexedDB do aparelho. Limpar dados do navegador ou desinstalar o app pode apagá-las.
 
+## Android 2.9.0 · build 33
+
+Esta edição usa o mesmo identificador Android e a mesma origem de armazenamento das versões 2.8.3 e 2.8.4 de recuperação. Para atualizar uma delas, abra o APK sobre o aplicativo instalado. O pacote anterior que usa GitHub Pages tem um identificador próprio e continua com o seu histórico separado.
+
+Em **Registro fotográfico**, escolha o ponto e salve cada foto. Nos medidores, as leituras em m³ são registradas na fase correspondente. O resultado em litros usa a diferença do mesmo ensaio. No procedimento térmico, registre as duas temperaturas em °C. Em pontos como fogão ou chuveiro, a ficha usa **Teste de consumo** e aceita uma observação de ambiente. O ensaio de vazão continua medindo L/min.
+
+O relatório apresenta os resultados e suas referências na abertura quando há registros fotográficos novos. Para gerar o pacote local, use Node 24, JDK 21 e Android SDK 36, execute `npm ci`, `npm run mobile:build` e `bash gradlew :app:assembleDebug` no diretório `android` para a etapa final. Use a chave desta linha de teste para gerar uma atualização compatível.
+
 ## Desenvolvimento
 
 ```sh
@@ -30,7 +38,7 @@ O portal armazena vistorias em tabelas e bucket próprios, separados dos relató
 
 - Finalizar confirma a gravação local e abre o histórico. Use **Nova Vistoria** para outro atendimento; editar preserva o ID e o horário original.
 - Os dados locais permanecem no mesmo banco e origem. Não desinstale nem limpe armazenamento para atualizar.
-- A versão Android deste repositório carrega GitHub Pages; a atualização web não exige substituir o APK. Builds offline anteriores precisam ser identificados separadamente.
+- O pacote original com.ecowave.vistoria carregava a interface do GitHub Pages. A linha de recuperação usa com.ecowave.vistoria.recuperacao e incorpora a interface ao APK.
 - A Central de Atualizações bloqueia a recarga enquanto há alterações não salvas.
 
 Verificação: `npm run build`, `npm run test:integration` e `npm test` (Playwright/Chromium instalado). Os testes usam dados fictícios. O lint completo possui débitos anteriores; a correção não exige limpar dados reais.

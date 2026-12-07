@@ -2,50 +2,37 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { Vistoria, DadosGerais } from '../db/database';
 
-// Função para recortar a imagem no centro em formato 1:1 quadrado perfeito, eliminando distorções
-const cropToSquareBase64 = async (dataUrl: string): Promise<string> => {
-  if (!dataUrl || !dataUrl.includes('base64,')) return dataUrl;
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        const minDim = Math.min(img.width, img.height);
-        canvas.width = 1000;
-        canvas.height = 1000;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const sx = (img.width - minDim) / 2;
-          const sy = (img.height - minDim) / 2;
-          ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, 1000, 1000);
-          resolve(canvas.toDataURL('image/jpeg', 0.88));
-          return;
-        }
-      } catch (e) {
-        console.warn('Falha no crop 1:1 de imagem', e);
-      }
-      resolve(dataUrl);
-    };
-    img.onerror = () => resolve(dataUrl);
-    img.src = dataUrl;
-  });
-};
+import { drawOpening, drawReportPhotos, reportPhotos, reportWatermark, type PhotoLink } from './photoReport';
+
+export function reportFilename(v: Partial<Pick<Vistoria, 'condominio' | 'bloco' | 'unidade'>>): string {
+  function clean(value: string | undefined, limit: number) {
+    return (value || '').replace(/[<>:"/\\|?*]/g, ' ').replace(/[\u0000-\u001f]/g, ' ')
+      .replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '').slice(0, limit);
+  }
+  const name = clean(v.condominio, 65) || 'Condomínio';
+  const block = clean(v.bloco, 22);
+  const unit = clean(v.unidade, 28);
+  return [name, block && (/^bloco\b/i.test(block) ? block : 'Bloco ' + block),
+    unit && (/^(apto|apartamento|unidade)\b/i.test(unit) ? unit : 'Apto ' + unit)]
+    .filter(Boolean).join(' - ') + '.pdf';
+}
 
 export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string> => {
-  const doc = new jsPDF();
+  const doc = new jsPDF({ compress: true });
+  doc.setProperties({ title: reportFilename(v).slice(0, -4), author: 'Ecowave', subject: 'Laudo técnico de vistoria' });
   const width = doc.internal.pageSize.getWidth();
   const height = doc.internal.pageSize.getHeight();
-  const margin = 18;
+  const margin = 17;
 
   // Cores Oficiais Ecowave
-  const colorGreen: [number, number, number] = [45, 138, 60]; // #2d8a3c
-  const colorPurple: [number, number, number] = [63, 61, 122]; // #3f3d7a
+  const colorGreen: [number, number, number] = [20, 112, 75]; // #2d8a3c
+  const colorPurple: [number, number, number] = [64, 47, 115]; // #3f3d7a
   const colorLightGray: [number, number, number] = [248, 250, 252];
   const colorDarkGray: [number, number, number] = [51, 65, 85];
   const colorBorder: [number, number, number] = [203, 213, 225]; // #cbd5e1
 
   const getBase64FromUrl = async (url: string): Promise<string> => {
+    if (url.startsWith('data:image/')) return url;
     try {
       const response = await fetch(url);
       if (!response.ok) return '';
@@ -82,57 +69,10 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     doc.text(`Página ${pageNum} de ${totalPages}`, width - margin, height - 9, { align: 'right' });
   };
 
-  // --- PÁGINA 1: CABEÇALHO E DADOS GERAIS ---
-  doc.setFillColor(255, 255, 255);
-  doc.rect(0, 0, width, 38, 'F');
-  if (logoBase64 && logoBase64.includes('base64,')) {
-    try {
-      doc.addImage(logoBase64, 'PNG', margin, 7, 48, 17);
-    } catch (e) {
-      console.warn('Não foi possível renderizar a logo no PDF', e);
-    }
-  }
-  
-  // Linha decorativa verde
-  doc.setDrawColor(...colorGreen);
-  doc.setLineWidth(1.5);
-  doc.line(0, 31, width, 31);
-
   const isAltoConsumo = v.tipo_vistoria === 'Alto Consumo' || v.tipo_vistoria === 'alto_consumo';
   const isTroca = v.tipo_vistoria === 'Troca de Equipamento';
   const isReconfiguracao = v.tipo_vistoria === 'Reconfiguração de Equipamento';
 
-  // Título Oficial e Metadados
-  doc.setTextColor(...colorPurple);
-  doc.setFontSize(15);
-  doc.setFont('helvetica', 'bold');
-  doc.text(
-    isAltoConsumo 
-      ? 'RELATÓRIO TÉCNICO DE ALTO CONSUMO' 
-      : isReconfiguracao
-      ? 'RELATÓRIO TÉCNICO DE RECONFIGURAÇÃO'
-      : v.tipo_vistoria === 'Vazamento'
-      ? 'RELATÓRIO TÉCNICO DE VAZAMENTO'
-      : v.tipo_vistoria === 'Troca de Equipamento'
-      ? 'RELATÓRIO TÉCNICO DE TROCA DE EQUIPAMENTO'
-      : 'RELATÓRIO TÉCNICO DE VISTORIA GERAL', 
-    margin, 
-    42
-  );
-  
-  doc.setFontSize(8.5);
-  doc.setTextColor(100);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Data de Emissão: ${v.data || ''} às ${v.hora || ''} | Identificador: ${v.inspection_uid?.slice(0, 8) || `#${v.id || 'N/A'}`}`, margin, 48);
-
-  // Bloco de Informações do Local (com bordas claras e estruturadas)
-  const infoBoxY = 53;
-  const infoBoxH = 29;
-  doc.setFillColor(...colorLightGray);
-  doc.setDrawColor(...colorBorder);
-  doc.setLineWidth(0.5);
-  doc.roundedRect(margin, infoBoxY, width - (margin * 2), infoBoxH, 2, 2, 'FD');
-  
   const isAF = !v.subtipo_vistoria
     ? (v.tipo_vistoria === 'agua' || v.tipo_vistoria === 'agua_gas' || v.tipo_vistoria === 'ponto_consumo' || !v.tipo_vistoria)
     : (v.subtipo_vistoria.includes('AF') || v.subtipo_vistoria.includes('Água'));
@@ -142,26 +82,15 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     ? (v.tipo_vistoria === 'gas' || v.tipo_vistoria === 'agua_gas')
     : (v.subtipo_vistoria.includes('Gás') || v.subtipo_vistoria.includes('gas'));
 
-  const tipoExibicao = `${v.tipo_vistoria || ''}${v.subtipo_vistoria ? ` - ${v.subtipo_vistoria}` : ''}`.toUpperCase();
-
-  doc.setFontSize(8);
-  doc.setTextColor(100);
-  doc.setFont('helvetica', 'bold');
-  doc.text('INFORMAÇÕES DO LOCAL VISTORIADO', margin + 5, infoBoxY + 7);
-  doc.text(`MODALIDADE: ${tipoExibicao}`, width - margin - 5, infoBoxY + 7, { align: 'right' });
-  
-  doc.setTextColor(...colorDarkGray);
-  doc.setFontSize(9.5);
-  doc.text(`Condomínio: ${v.condominio || '-'}`, margin + 5, infoBoxY + 14);
-  doc.text(`Bloco: ${v.bloco || '-'} | Unidade: ${v.unidade || '-'}`, width - margin - 5, infoBoxY + 14, { align: 'right' });
-  
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Técnico Responsável: ${v.tecnico || '-'}`, margin + 5, infoBoxY + 23);
-  doc.text(`Responsável pela Unidade: ${v.responsavel_unidade || '-'}`, width - margin - 5, infoBoxY + 23, { align: 'right' });
-
-  let currentY = infoBoxY + infoBoxH + 8;
-
+  const photos = reportPhotos(v);
+  const links: PhotoLink[] = [];
+  let currentY = drawOpening(doc, v, logoBase64, photos, links);
+  const ensureRoom = (space: number) => {
+    if (currentY + space > height - 23) {
+      doc.addPage();
+      currentY = 19;
+    }
+  };
   // --- SEÇÃO 1: PROCEDIMENTOS TÉCNICOS POR TIPO ---
   if (isTroca) {
     doc.setTextColor(...colorPurple);
@@ -179,7 +108,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     }
     autoTable(doc, {
       startY: currentY + 3,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, top: 18, bottom: 22 },
       head: [['UTILIDADE', 'REGISTRO', 'ANTES / RETIRADO', 'DEPOIS / INSTALADO']],
       body: rows.length ? rows : [['-', 'Dados da troca não informados', '-', '-']],
       theme: 'grid',
@@ -211,7 +140,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
 
     autoTable(doc, {
       startY: currentY + 3,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, top: 18, bottom: 22 },
       head: [['ETAPA DO PROCEDIMENTO', 'DESCRIÇÃO TÉCNICA DAS EVIDÊNCIAS', 'STATUS']],
       body: reconfRows,
       theme: 'grid',
@@ -230,6 +159,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     // TABELA 1: Inspeção de Caixas Acopladas
     const caixasAtivas = (v.caixas_acopladas || []).filter(c => c.status !== 'nao_aplicavel');
     if (caixasAtivas.length > 0) {
+      ensureRoom(31);
       doc.setTextColor(...colorPurple);
       doc.setFontSize(10.5);
       doc.setFont('helvetica', 'bold');
@@ -269,7 +199,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
 
       autoTable(doc, {
         startY: currentY + 3,
-        margin: { left: margin, right: margin },
+        margin: { left: margin, right: margin, top: 18, bottom: 22 },
         head: [['LOCAL / AMBIENTE', 'STATUS DA VEDAÇÃO', 'DIAGNÓSTICO TÉCNICO']],
         body: caixasRows,
         theme: 'grid',
@@ -287,6 +217,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
 
     // TABELA 2: Aferição de Precisão do Medidor (Balde 10L)
     if (v.afericoes_medidores && v.afericoes_medidores.length > 0) {
+      ensureRoom(31);
       doc.setTextColor(...colorPurple);
       doc.setFontSize(10.5);
       doc.setFont('helvetica', 'bold');
@@ -311,7 +242,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
 
       autoTable(doc, {
         startY: currentY + 3,
-        margin: { left: margin, right: margin },
+        margin: { left: margin, right: margin, top: 18, bottom: 22 },
         head: [['MEDIDOR', 'LEITURA INICIAL', 'LEITURA FINAL', 'VOLUME REGISTRADO', 'BALDE GRADUADO', 'DESVIO (%)', 'RESULTADO']],
         body: afericaoRows,
         theme: 'grid',
@@ -329,6 +260,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     // TABELA 3: Mapeamento de Vazão dos Pontos de Consumo
     const pontosAtivos = (v.pontos_consumo_itens || []).filter(p => !p.nao_se_aplica && p.litros_10s);
     if (pontosAtivos.length > 0) {
+      ensureRoom(31);
       doc.setTextColor(...colorPurple);
       doc.setFontSize(10.5);
       doc.setFont('helvetica', 'bold');
@@ -383,7 +315,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
 
       autoTable(doc, {
         startY: currentY + 3,
-        margin: { left: margin, right: margin },
+        margin: { left: margin, right: margin, top: 18, bottom: 22 },
         head: [['PONTO / AMBIENTE', 'CATEGORIA DO PONTO', 'COLETA (10 SEGUNDOS)', 'VAZÃO ESTIMADA', 'CLASSIFICAÇÃO TÉCNICA']],
         body: pontosRows,
         theme: 'grid',
@@ -398,17 +330,17 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
       currentY = ((doc as any).lastAutoTable?.finalY || currentY + 20) + 7;
     }
 
-  } else {
+  } else if (v.testes?.some(t => t.leitura_antes?.trim() || t.leitura_depois?.trim() || t.litros_recipiente?.trim())) {
     // Modo Geral / Tradicional
     doc.setTextColor(...colorPurple);
     doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.text('ANÁLISE DE CONSUMO E LEITURAS', margin, currentY);
     
-    const testesList = v.testes || [];
+    const testesList = (v.testes || []).filter(t => t.leitura_antes?.trim() || t.leitura_depois?.trim() || t.litros_recipiente?.trim());
     autoTable(doc, {
       startY: currentY + 3,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, top: 18, bottom: 22 },
       head: [['REFERÊNCIA', 'LEITURA INICIAL', 'LEITURA FINAL', 'DIFERENÇA (m³)', 'RECIPIENTE DE COLETA']],
       body: testesList.map((t, i) => [
         `Teste de Leitura #${i+1}`,
@@ -466,6 +398,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
   }
 
   if (statusRows.length > 0) {
+    ensureRoom(31);
     doc.setTextColor(...colorPurple);
     doc.setFontSize(10.5);
     doc.setFont('helvetica', 'bold');
@@ -473,7 +406,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
 
     autoTable(doc, {
       startY: currentY + 3,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, top: 18, bottom: 22 },
       theme: 'grid',
       head: [['EQUIPAMENTO / PARÂMETRO', 'NÚMERO DE SÉRIE DO MEDIDOR', 'MÓDULO DE TELEMETRIA', 'NÚMERO DE SÉRIE DO TRANSMISSOR']],
       body: statusRows,
@@ -490,44 +423,19 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
     currentY = ((doc as any).lastAutoTable?.finalY || currentY + 20) + 7;
   }
 
-  // --- SEÇÃO: PARECER TÉCNICO E ASSINATURAS ---
-  const neededSpace = 80;
-  if (currentY + neededSpace > height - 18) {
-    doc.addPage();
-    currentY = 22;
-    
-    doc.setFillColor(...colorPurple);
-    doc.rect(0, 0, width, 13, 'F');
-    doc.setTextColor(255);
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
-    doc.text('PARECER TÉCNICO E VALIDAÇÃO DA UNIDADE VISTORIADA', width / 2, 8.5, { align: 'center' });
-    currentY = 20;
+  ensureRoom(35);
+  doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...colorPurple);
+  doc.text('Parecer técnico', margin, currentY);
+  currentY += 8;
+  doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...colorDarkGray);
+  const parecer = doc.splitTextToSize(v.parecer_tecnico || 'Parecer técnico ainda não informado.', width - 2 * margin) as string[];
+  for (const line of parecer) {
+    ensureRoom(5);
+    doc.text(line, margin, currentY);
+    currentY += 4.8;
   }
-
-  // Caixa do Parecer Técnico Final
-  const parecerText = v.parecer_tecnico || 'Parecer técnico ainda não informado.';
-  doc.setFontSize(8.5);
-  const splitParecer = doc.splitTextToSize(parecerText, width - (margin * 2) - 10);
-  const parecerBoxH = Math.max(26, 12 + (splitParecer.length * 4.2));
-
-  doc.setFillColor(...colorLightGray);
-  doc.setDrawColor(...colorBorder);
-  doc.setLineWidth(0.5);
-  doc.roundedRect(margin, currentY, width - (margin * 2), parecerBoxH, 2, 2, 'FD');
-  
-  doc.setFontSize(9);
-  doc.setTextColor(...colorPurple);
-  doc.setFont('helvetica', 'bold');
-  doc.text('PARECER TÉCNICO FINAL:', margin + 5, currentY + 6);
-  
-  doc.setTextColor(...colorDarkGray);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(splitParecer, margin + 5, currentY + 12);
-
-  currentY += parecerBoxH + 7;
-
+  currentY += 7;
+  ensureRoom(57);
   // --- BLOCO DE ASSINATURAS OFICIAIS COM NOMES DISCRIMINADOS ---
   const sigBoxW = (width - (margin * 2) - 10) / 2;
   const clientSigX = margin;
@@ -571,7 +479,7 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
   const nomeMorador = (v.responsavel_unidade && v.responsavel_unidade.trim()) 
     ? v.responsavel_unidade.toUpperCase() 
     : 'MORADOR / RESPONSÁVEL PELA UNIDADE';
-  doc.text(nomeMorador, clientSigX + sigBoxW / 2, currentY + 36, { align: 'center' });
+  doc.text(nomeMorador, clientSigX + sigBoxW / 2, currentY + 36, { align: 'center', maxWidth: sigBoxW - 6 });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(100);
@@ -614,152 +522,17 @@ export const generatePDF = async (v: Vistoria, logoUrl?: string): Promise<string
   const nomeTecnico = (v.tecnico && v.tecnico.trim()) 
     ? v.tecnico.toUpperCase() 
     : 'TÉCNICO RESPONSÁVEL ECOWAVE';
-  doc.text(nomeTecnico, techSigX + sigBoxW / 2, currentY + 36, { align: 'center' });
+  doc.text(nomeTecnico, techSigX + sigBoxW / 2, currentY + 36, { align: 'center', maxWidth: sigBoxW - 6 });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(100);
   doc.text('Ecowave Tecnologia e Medições', techSigX + sigBoxW / 2, currentY + 41, { align: 'center' });
 
-  // --- PÁGINA 2+: ANEXO FOTOGRÁFICO COM FOTOS 1:1 REAIS SEM DISTORÇÃO ---
-  let imgCount = 0;
-  const addImageToDoc = async (dataUrl: string, label: string) => {
-    if (!dataUrl || !dataUrl.includes('base64,')) return;
-
-    if (imgCount % 2 === 0) {
-      doc.addPage();
-      
-      doc.setFillColor(...colorPurple);
-      doc.rect(0, 0, width, 14, 'F');
-      doc.setTextColor(255);
-      doc.setFontSize(9.5);
-      doc.setFont('helvetica', 'bold');
-      doc.text('ANEXO FOTOGRÁFICO - EVIDÊNCIAS TÉCNICAS DE CAMPO', width / 2, 9, { align: 'center' });
-    }
-    
-    const isSecond = imgCount % 2 === 1;
-    const yBase = isSecond ? 152 : 22;
-    const imgSize = 105; // 105mm x 105mm
-    const xPos = (width - imgSize) / 2;
-    
-    // Título da Imagem (Sem abreviações)
-    doc.setTextColor(...colorPurple);
-    doc.setFontSize(9.5);
-    doc.setFont('helvetica', 'bold');
-    doc.text(label.toUpperCase(), margin, yBase + 6);
-    
-    // Moldura 1:1 com bordas suaves
-    doc.setFillColor(245, 247, 250);
-    doc.setDrawColor(...colorBorder);
-    doc.setLineWidth(0.5);
-    doc.roundedRect(xPos - 1, yBase + 10, imgSize + 2, imgSize + 2, 1, 1, 'FD');
-    
-    try {
-      const croppedBase64 = await cropToSquareBase64(dataUrl);
-      doc.addImage(croppedBase64, 'JPEG', xPos, yBase + 11, imgSize, imgSize);
-    } catch (e) {
-      console.error('Erro ao renderizar foto no anexo:', e);
-    }
-    
-    // Legenda Completa com dados técnicos
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(148, 163, 184);
-    doc.text(
-      `Registro Oficial Ecowave • Data: ${v.data || ''} às ${v.hora || ''} • Condomínio: ${v.condominio || '-'} • Bloco ${v.bloco || '-'} Unidade ${v.unidade || '-'}`, 
-      margin, 
-      yBase + 11 + imgSize + 6
-    );
-    
-    imgCount++;
-  };
-
-  if (isTroca) {
-    for (const item of v.trocas || []) {
-      if (v.subtipo_vistoria && !v.subtipo_vistoria.includes(item.utilidade)) continue;
-      if (item.foto_antes) await addImageToDoc(item.foto_antes, `${item.utilidade}: antes da troca`);
-      if (item.foto_depois) await addImageToDoc(item.foto_depois, `${item.utilidade}: depois da troca`);
-    }
-  }
-
-  // 1. Fotos de Reconfiguração de Equipamento (3 Antes e 3 Depois)
-  if (isReconfiguracao && v.reconfiguracao) {
-    if (v.reconfiguracao.imagem_medidor_antes) {
-      await addImageToDoc(v.reconfiguracao.imagem_medidor_antes, 'Medidor (Antes da Reconfiguração)');
-    }
-    if (v.reconfiguracao.imagem_transmissor_antes) {
-      await addImageToDoc(v.reconfiguracao.imagem_transmissor_antes, 'Transmissor (Antes da Reconfiguração)');
-    }
-    if (v.reconfiguracao.imagem_sistema_antes) {
-      await addImageToDoc(v.reconfiguracao.imagem_sistema_antes, 'Leitura do Sistema (Antes da Reconfiguração)');
-    }
-    if (v.reconfiguracao.imagem_medidor_depois) {
-      await addImageToDoc(v.reconfiguracao.imagem_medidor_depois, 'Medidor (Após a Reconfiguração)');
-    }
-    if (v.reconfiguracao.imagem_transmissor_depois) {
-      await addImageToDoc(v.reconfiguracao.imagem_transmissor_depois, 'Transmissor (Após a Reconfiguração)');
-    }
-    if (v.reconfiguracao.imagem_sistema_depois) {
-      await addImageToDoc(v.reconfiguracao.imagem_sistema_depois, 'Leitura do Sistema (Após a Reconfiguração)');
-    }
-  }
-
-  // 2. Fotos de Caixas Acopladas (apenas ativas)
-  if (v.caixas_acopladas) {
-    for (const c of v.caixas_acopladas) {
-      if (c.status !== 'nao_aplicavel' && c.imagem) {
-        await addImageToDoc(c.imagem, `Caixa Acoplada: ${c.local}`);
-      }
-    }
-  }
-
-  // 3. Fotos de Aferições do Balde de 10 Litros
-  if (v.afericoes_medidores) {
-    for (const a of v.afericoes_medidores) {
-      if (a.imagem_antes) await addImageToDoc(a.imagem_antes, `Hidrômetro ${a.tipo} - Leitura Inicial (Aferição 10 Litros)`);
-      if (a.imagem_balde) await addImageToDoc(a.imagem_balde, `Balde Graduado (10 Litros) - Hidrômetro ${a.tipo}`);
-      if (a.imagem_depois) await addImageToDoc(a.imagem_depois, `Hidrômetro ${a.tipo} - Leitura Final (Aferição 10 Litros)`);
-    }
-  }
-
-  // 4. Fotos de Pontos de Consumo (apenas ativos)
-  if (v.pontos_consumo_itens) {
-    for (const p of v.pontos_consumo_itens) {
-      if (!p.nao_se_aplica && p.imagem) {
-        const catLabel = p.categoria === 'ducha_gas' 
-          ? 'Ducha ou Chuveiro a Gás' 
-          : p.categoria === 'chuveiro_eletrico' 
-          ? 'Chuveiro Elétrico' 
-          : p.categoria === 'ducha_higienica' 
-          ? 'Ducha Higiênica' 
-          : 'Torneira';
-        await addImageToDoc(p.imagem, `Ponto de Consumo: ${p.local} (${catLabel} - ${p.tipo})`);
-      }
-    }
-  }
-
-  // 5. Fotos de Testes Gerais (se houver)
-  if (v.testes) {
-    for (let i = 0; i < v.testes.length; i++) {
-      const t = v.testes[i];
-      if (t.imagens?.antes) await addImageToDoc(t.imagens.antes, `Teste de Leitura #${i+1} - Leitura Inicial`);
-      if (t.imagens?.depois) await addImageToDoc(t.imagens.depois, `Teste de Leitura #${i+1} - Leitura Final`);
-      if (t.imagens?.recipiente) await addImageToDoc(t.imagens.recipiente, `Teste de Leitura #${i+1} - Recipiente de Verificação`);
-    }
-  }
-
-  // 6. Fotos dos Medidores e Seriais
-  if (dg.imagem_medidor_agua) await addImageToDoc(dg.imagem_medidor_agua, 'Medidor AF (Água Fria)');
-  if (dg.imagem_serial_agua) await addImageToDoc(dg.imagem_serial_agua, 'Número de Série do Hidrômetro AF');
-  if (dg.imagem_transmissor_agua) await addImageToDoc(dg.imagem_transmissor_agua, 'Módulo Transmissor AF');
-  if (dg.imagem_medidor_aq) await addImageToDoc(dg.imagem_medidor_aq, 'Medidor AQ (Água Quente)');
-  if (dg.imagem_serial_aq) await addImageToDoc(dg.imagem_serial_aq, 'Número de Série do Hidrômetro AQ');
-  if (dg.imagem_transmissor_aq) await addImageToDoc(dg.imagem_transmissor_aq, 'Módulo Transmissor AQ');
-  if (dg.imagem_medidor_gas) await addImageToDoc(dg.imagem_medidor_gas, 'Medidor de Gás');
-  if (dg.imagem_serial_gas) await addImageToDoc(dg.imagem_serial_gas, 'Número de Série do Medidor de Gás');
-  if (dg.imagem_transmissor_gas) await addImageToDoc(dg.imagem_transmissor_gas, 'Módulo Transmissor Gás');
-
+  drawReportPhotos(doc, v, logoBase64, photos, links);
   const totalPages = (doc as any).internal.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    reportWatermark(doc, logoBase64);
     addFooter(i, totalPages);
   }
 

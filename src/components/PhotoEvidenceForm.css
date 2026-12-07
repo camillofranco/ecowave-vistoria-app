@@ -1,0 +1,35 @@
+.evidence-index-head, .evidence-toolbar, .evidence-media-actions, .evidence-result {display:flex;align-items:center;gap:.75rem}
+.evidence-index-head, .evidence-result {justify-content:space-between}
+.evidence-index .evidence-index-head h2 {margin:0;color:var(--title)}
+.evidence-kicker {color:var(--result-text,var(--primary));font-size:.76rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;margin:0 0 .3rem}
+.evidence-index .evidence-add {width:auto;min-height:48px;flex:none}
+.evidence-index details {margin-top:1rem;border-top:1px solid var(--border);color:var(--text)}
+.evidence-index summary {padding:.85rem 0 .2rem;cursor:pointer;font-weight:600;min-height:44px}
+.evidence-index ol {list-style:none;margin:0;padding:0}
+.evidence-index .evidence-list-item {display:flex;align-items:center;text-align:left;width:100%;gap:.75rem;background:transparent;color:var(--text);border:0;border-top:1px solid var(--border);border-radius:0;box-shadow:none;margin:0;padding:.55rem 0}
+.evidence-list-item img {width:52px;height:52px;object-fit:contain;background:var(--background);border-radius:5px}
+.evidence-list-item span {flex:1}.evidence-list-item small {display:block;color:var(--text-muted);font-weight:450}
+.evidence-editor {max-width:590px;margin:0 auto;padding:0 1rem 2rem;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:16px}
+.evidence-editor fieldset {border:0;margin:0;padding:0;min-width:0}
+.evidence-toolbar {min-height:64px;padding:.6rem 0;margin-bottom:1rem;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.evidence-toolbar h1 {font-size:1.18rem;color:var(--title);margin:0;flex:1}
+.evidence-toolbar span {font-size:.85rem;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.evidence-toolbar .evidence-back {width:48px;height:48px;background:transparent;color:var(--title);border:0;box-shadow:none;padding:0}
+.evidence-editor label, .evidence-fixed {display:block;margin:0 0 1.05rem;color:var(--text-muted);font-weight:600;font-size:.9rem}
+.evidence-editor input:not([type=file]), .evidence-editor select {display:block;width:100%;min-height:48px;margin:.3rem 0 0;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:.65rem .75rem;font-size:1.04rem;font-variant-numeric:tabular-nums}
+.evidence-heading .evidence-point select {font-size:1.35rem;font-weight:700;color:var(--title)}
+.evidence-media-actions {margin:0 0 1.1rem;flex-wrap:wrap}.evidence-media-actions button {flex:1;min-width:9rem;min-height:48px}
+.evidence-editor .evidence-image {padding:0;width:100%;background:var(--background);border:0;box-shadow:none;border-radius:10px;margin:0 0 .55rem}
+.evidence-editor .evidence-image img {display:block;object-fit:contain;width:100%;height:clamp(135px,25vh,230px)}
+.evidence-editor input.evidence-file {display:none}
+.evidence-fixed strong {display:block;font-size:1.08rem;color:var(--text);margin-top:.3rem}
+.evidence-result {color:var(--result-text,var(--text));background:var(--result-bg,var(--background));padding:.85rem 1rem;font-weight:650;border-radius:9px;flex-wrap:wrap;margin:.25rem 0 1.1rem}
+.evidence-result strong {font-size:1.55rem;font-variant-numeric:tabular-nums}
+.evidence-hint {font-size:.9rem;color:var(--text-muted);margin:0 0 1rem}
+.evidence-error {color:var(--error);font-weight:650;margin:1rem 0}
+.evidence-editor .evidence-save {width:100%;min-height:50px;background:var(--primary);color:var(--on-primary,#fff)}
+.evidence-editor .evidence-delete {margin-top:.65rem;width:100%}
+.evidence-zoom[open] {position:fixed;inset:0;width:100%;max-width:100%;height:100dvh;max-height:100dvh;z-index:60;margin:0;padding:1rem;display:flex;flex-direction:column;gap:1rem;background:#14171c;box-sizing:border-box}
+.evidence-zoom img {flex:1;max-width:100%;min-height:0;object-fit:contain}
+.evidence-zoom button {width:auto;align-self:flex-end;min-height:48px}
+@media(max-width:400px){.evidence-index-head {flex-wrap:wrap}.evidence-toolbar h1 {font-size:1rem}.evidence-editor {padding:.25rem .75rem 1.5rem}}

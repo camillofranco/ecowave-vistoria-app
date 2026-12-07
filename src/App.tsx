@@ -4,7 +4,8 @@ import CameraInput from './components/CameraInput';
 import ReplacementForm from './components/ReplacementForm';
 import SignatureInput from './components/SignatureInput';
 import StopwatchTimer from './components/StopwatchTimer';
-import { db } from './db/database';
+import { db, type DraftSnapshot } from './db/database';
+import { DraftWriter } from './db/drafts';
 import type { 
   Vistoria, 
   TesteLeitura, 
@@ -29,7 +30,10 @@ import {
   Share2
 } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { generatePDF } from './utils/pdfGenerator';
+import { generatePDF, reportFilename } from './utils/pdfGenerator';
+import { EvidenceList, PhotoEvidenceForm } from './components/PhotoEvidenceForm';
+import { acceptTransmitter, changePoint, matchingBefore, pointsFor } from './utils/evidence';
+import type { EvidenceService, PhotoEvidence } from './utils/evidence';
 import { generateAuditPDF } from './utils/auditPdf';
 import AuditForm, { initialAudit, auditReadyForReview } from './components/AuditForm';
 import { PortalAccount, PortalSend } from './components/PortalIntegration';
@@ -186,6 +190,73 @@ export default function App() {
   const [vistoriasSalvas, setVistoriasSalvas] = useState<Vistoria[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [portalUser, setPortalUser] = useState<User | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftStatus, setDraftStatus] = useState('Recuperando rascunho…');
+  const [draftError, setDraftError] = useState('');
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
+  const draftWriter = useRef(new DraftWriter());
+  const suspended = useRef(false);
+  const pristine = useRef(vistoria);
+  const statusRevision = useRef(0);
+  const latest = useRef({ vistoria, step, started });
+  latest.current = { vistoria, step, started };
+
+  useEffect(() => {
+    let live = true;
+    setDraftError('');
+    void db.rascunhos.get('active').then(draft => {
+      if (!live) return;
+      if (draft) {
+        if (!draft.vistoria || !Number.isInteger(draft.step) || draft.step < 0 || draft.step > 7) throw new Error('Rascunho inválido; os dados foram preservados.');
+        setVistoria(draft.vistoria);
+        setStep(draft.step);
+        setStarted(draft.started);
+        setPaused(true);
+        setDraftStatus('Rascunho recuperado do aparelho.');
+      } else setDraftStatus('Pronto para uma nova vistoria.');
+      setDraftReady(true);
+    }).catch(() => { if (live) setDraftError('Não foi possível recuperar o rascunho. Não limpe os dados; tente novamente.'); });
+    return () => { live = false; };
+  }, [recoveryAttempt]);
+
+  const snapshot = (isPaused = false): DraftSnapshot => ({ key: 'active', ...latest.current, paused: isPaused, updatedAt: Date.now() });
+  const persistDraft = async (isPaused = false) => {
+    const revision = ++statusRevision.current;
+    setDraftStatus('Salvando no aparelho…');
+    setDraftError('');
+    try {
+      const saved = await draftWriter.current.write(snapshot(isPaused));
+      if (saved && revision === statusRevision.current) setDraftStatus('Rascunho salvo no aparelho.');
+      return saved;
+    } catch (error) {
+      if (revision === statusRevision.current) {
+        setDraftStatus('Alterações ainda não salvas.');
+        setDraftError('Falha ao salvar rascunho. Mantenha o aplicativo aberto e tente novamente. Verifique espaço no aparelho.');
+      }
+      throw error;
+    }
+  };
+  const hasWork = vistoria !== pristine.current || started || Boolean(vistoria.id);
+  useEffect(() => {
+    if (!draftReady || paused || showHistory || suspended.current || isSaving || !hasWork) return;
+    void persistDraft().catch(() => undefined);
+  }, [vistoria, step, started, draftReady, paused, showHistory, isSaving, hasWork]);
+
+  const pauseDraft = async (history = false) => {
+    if (savingRef.current || !draftReady) return;
+    savingRef.current = true;
+    suspended.current = true;
+    setDraftBusy(true);
+    try {
+      if (hasWork && !await persistDraft(true)) throw new Error('Gravação interrompida.');
+      if (hasWork) setPaused(true);
+      if (history) setShowHistory(true);
+    } catch { /* visible draft error, form retained */ }
+    finally { savingRef.current = false; suspended.current = false; setDraftBusy(false); }
+  };
+
 
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
 
@@ -197,7 +268,6 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [step, showHistory]);
 
-  const hasWork = Boolean(vistoria.condominio?.trim() || vistoria.unidade?.trim() || started || vistoria.id);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (hasWork) { event.preventDefault(); event.returnValue = ''; }
@@ -206,16 +276,30 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [hasWork]);
 
-  const startNew = () => {
+  const startNew = async () => {
+    if (savingRef.current || !draftReady) return;
+    if (hasWork && !window.confirm('Iniciar uma nova vistoria? O rascunho atual será descartado. As vistorias finalizadas do histórico serão preservadas.')) return;
+    savingRef.current = true; suspended.current = true; setDraftBusy(true); ++statusRevision.current;
+    try {
+      await draftWriter.current.discard();
+      const fresh = newVistoria(); pristine.current = fresh;
+      setVistoria(fresh); setStarted(false); setPaused(false); setFormError(''); setDraftError('');
+      setDraftStatus('Pronto para uma nova vistoria.'); setNotice(''); setShowHistory(false); setStep(0);
+      window.scrollTo(0, 0);
+    } catch { setDraftError('Não foi possível descartar o rascunho. Seus dados foram preservados. Tente novamente.'); }
+    finally { savingRef.current = false; suspended.current = false; setDraftBusy(false); }
+  };
+
+  const editSaved = async (record: Vistoria) => {
     if (savingRef.current) return;
-    if (hasWork && !window.confirm('Iniciar uma nova vistoria? As alterações não salvas da vistoria aberta serão descartadas. As vistorias do histórico serão preservadas.')) return;
-    setVistoria(newVistoria());
-    setStarted(false);
-    setFormError('');
-    setNotice('');
-    setShowHistory(false);
-    setStep(0);
-    window.scrollTo(0, 0);
+    if (hasWork && !window.confirm('Editar esta vistoria descarta o rascunho aberto. Continuar?')) return;
+    savingRef.current = true; suspended.current = true; setDraftBusy(true); ++statusRevision.current;
+    try {
+      await draftWriter.current.discard();
+      setVistoria(structuredClone(record)); setStarted(true); setPaused(false); setFormError(''); setDraftError('');
+      setNotice(''); setShowHistory(false); setStep(record.tipo_vistoria === 'Auditoria Ambiental' ? 6 : 0);
+    } catch { setDraftError('Não foi possível abrir a edição. Rascunho preservado.'); }
+    finally { savingRef.current = false; suspended.current = false; setDraftBusy(false); }
   };
 
   const validateLocation = () => {
@@ -256,6 +340,7 @@ export default function App() {
 
   const handleUpdate = (field: keyof Vistoria | string, value: any) => {
     setVistoria(prev => {
+      if (suspended.current || prev.inspection_uid !== vistoria.inspection_uid) return prev;
       const keys = field.split('.');
       if (keys.length > 1) {
         const root = keys[0] as keyof Vistoria;
@@ -266,6 +351,27 @@ export default function App() {
       }
       return { ...prev, [field]: value };
     });
+  };
+
+  const persistEvidence = async (entries: PhotoEvidence[]) => {
+    if (savingRef.current || suspended.current) throw new Error('Gravação em andamento.');
+    savingRef.current = true;
+    suspended.current = true;
+    const revision = ++statusRevision.current;
+    try {
+      const previous = snapshot();
+      const next = { ...previous.vistoria, evidencias: entries };
+      delete next.evidencia_em_edicao;
+      if (!await draftWriter.current.write({ ...previous, vistoria: next })) throw new Error('Gravação interrompida.');
+      setVistoria(next);
+      if (revision === statusRevision.current) {
+        setDraftStatus('Registro fotográfico salvo no aparelho.');
+        setDraftError('');
+      }
+    } finally {
+      savingRef.current = false;
+      suspended.current = false;
+    }
   };
 
   // Funções para Vistoria de Alto Consumo:
@@ -410,6 +516,15 @@ export default function App() {
     if (savingRef.current) return;
     setFormError('');
     if (!validateLocation()) { setStep(0); return; }
+    if (!allowDraft && vistoria.tipo_vistoria !== 'Auditoria Ambiental') {
+      const entries = vistoria.evidencias || [];
+      const missing = entries.find(e => e.stage === 'after' && !matchingBefore(e, entries));
+      if (missing) {
+        setFormError('Inclua a foto anterior do mesmo teste e local para finalizar a vistoria.');
+        window.scrollTo(0, 0);
+        return;
+      }
+    }
     if (vistoria.tipo_vistoria === 'Auditoria Ambiental' && !allowDraft) {
       if (!vistoria.tecnico?.trim() || !auditReadyForReview(vistoria.auditoria)) {
         setFormError('Complete o técnico, o planejamento, todos os critérios e a conclusão da auditoria.');
@@ -421,6 +536,8 @@ export default function App() {
       return;
     }
     savingRef.current = true;
+    suspended.current = true;
+    ++statusRevision.current;
     setIsSaving(true);
     try {
       const dataToSave = {
@@ -428,14 +545,11 @@ export default function App() {
         inspection_uid: vistoria.inspection_uid || crypto.randomUUID(),
         createdAt: vistoria.createdAt || Date.now()
       } as Vistoria;
-      const id = await db.vistorias.put(dataToSave);
-      // Confirm persistence before clearing the form or reporting success.
-      setVistoria({ ...dataToSave, id: Number(id) });
-      const saved = await db.vistorias.get(id);
-      if (!saved) throw new Error('Não foi possível confirmar a gravação.');
+      const saved = await draftWriter.current.finalize(dataToSave);
       setVistoriasSalvas(previous => [saved, ...previous.filter(item => item.id !== saved.id)]);
       setNotice(allowDraft ? 'Rascunho salvo no aparelho.' : 'Vistoria finalizada e salva no aparelho. Você pode visualizar o laudo ou iniciar uma nova.');
-      setVistoria(newVistoria());
+      const fresh = newVistoria(); pristine.current = fresh;
+      setVistoria(fresh); setPaused(false); setDraftError(''); setDraftStatus('Pronto para uma nova vistoria.');
       setStarted(false);
       setStep(0);
       setShowHistory(true);
@@ -444,6 +558,7 @@ export default function App() {
       setFormError(`Não foi possível salvar. Seus dados continuam no formulário. ${err instanceof Error ? err.message : 'Verifique o armazenamento do aparelho e tente novamente.'}`);
     } finally {
       savingRef.current = false;
+      suspended.current = false;
       setIsSaving(false);
     }
   };
@@ -454,8 +569,7 @@ export default function App() {
       setIsLoadingPreview(true);
 
       const base64Data = v.tipo_vistoria === 'Auditoria Ambiental' ? await generateAuditPDF(v as Vistoria) : await generatePDF(v as Vistoria, logoImg);
-      const safeCondoName = (v.condominio || 'Vistoria').replace(/[^a-z0-9]/gi, '_').toLowerCase();
-      const pdfFileName = `Laudo_${safeCondoName}_${v.unidade || 'Unidade'}.pdf`;
+      const pdfFileName = reportFilename(v);
 
       if (Capacitor.isNativePlatform()) {
         const { Filesystem, Directory } = await import('@capacitor/filesystem');
@@ -504,8 +618,7 @@ export default function App() {
   const handleGenerateAndSharePDF = async (v: Vistoria) => {
     try {
       const base64Data = v.tipo_vistoria === 'Auditoria Ambiental' ? await generateAuditPDF(v) : await generatePDF(v, logoImg);
-      const safeCondoName = (v.condominio || 'Vistoria').replace(/[^a-z0-9]/gi, '_').toLowerCase();
-      const pdfFileName = `Relatorio_${safeCondoName}_${v.unidade || 'Unidade'}.pdf`;
+      const pdfFileName = reportFilename(v);
 
       if (Capacitor.isNativePlatform()) {
         const { Filesystem, Directory } = await import('@capacitor/filesystem');
@@ -552,17 +665,37 @@ export default function App() {
   const isAltoConsumo = vistoria.tipo_vistoria === 'Alto Consumo';
   const isReconfiguracao = vistoria.tipo_vistoria === 'Reconfiguração de Equipamento';
 
+  if (!draftReady) return <div className="card"><h2>Recuperando vistoria…</h2><p>O formulário será liberado após conferir o rascunho salvo.</p>{draftError && <><p role="alert">{draftError}</p><button onClick={() => setRecoveryAttempt(n => n + 1)}>Tentar recuperar novamente</button></>}</div>;
+  if (draftBusy || isSaving) return <div className="card" role="status">Salvando no aparelho… Aguarde; não feche o aplicativo.</div>;
+  if (paused && !showHistory) return <div className="card"><Header/><h2>Vistoria pausada</h2><p>{vistoria.condominio || 'Identificação em preenchimento'} · {vistoria.unidade || 'Unidade em preenchimento'}</p><p role="status">{draftStatus}</p>{draftError && <p role="alert">{draftError}</p>}<button onClick={() => setPaused(false)}>Retomar Vistoria</button><button className="secondary" onClick={startNew}>Nova Vistoria</button><button className="secondary" onClick={() => setShowHistory(true)}>Ver Histórico</button><p>Aguarde “Rascunho salvo” antes de fechar. Encerrar o app antes da gravação pode perder as últimas alterações.</p></div>;
+
+  const services: EvidenceService[] = [];
+  if (isTipoAF(vistoria)) services.push('AF');
+  if (isTipoAQ(vistoria)) services.push('AQ');
+  if (isTipoGas(vistoria)) services.push('Gás');
+  const evidence = vistoria.evidencias ?? [];
+  const editing = vistoria.evidencia_em_edicao;
+  if (editing && !showHistory) {
+    return <PhotoEvidenceForm key={editing.id} entry={editing} entries={evidence} services={services}
+      onChange={value => handleUpdate('evidencia_em_edicao', value)}
+      onCancel={() => handleUpdate('evidencia_em_edicao', undefined)}
+      onRemove={id => persistEvidence(evidence.filter(row => row.id !== id))}
+      onSave={value => persistEvidence(evidence.some(row => row.id === value.id)
+        ? evidence.map(row => row.id === value.id ? value : row) : [...evidence, value])}/>;
+  }
+
   if (showHistory) {
     return (
-      <div className="fade-in">
+      <div className="fade-in history-page">
         <Header hasUnsavedChanges={hasWork} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
+        <div className="history-title" style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
           <button onClick={() => setShowHistory(false)} className="secondary" style={{ width: 'auto' }}>
             <ArrowLeft size={18} />
           </button>
           <h2 style={{ margin: 0 }}>Histórico de Vistorias</h2>
         </div>
         {notice && <p role="status" className="card">{notice}</p>}
+        {draftError && <p role="alert">{draftError}</p>}
         <button onClick={startNew} style={{ marginBottom: '1rem' }}><Plus size={18} /> Nova Vistoria</button>
         <PortalAccount user={portalUser} onUser={setPortalUser} />
         
@@ -570,7 +703,7 @@ export default function App() {
           <p style={{ color: 'var(--text-muted)', textAlign: 'center' }}>Nenhuma vistoria salva.</p>
         ) : (
           vistoriasSalvas.map(v => (
-            <div key={v.id} className="card" style={{ marginBottom: '1rem', borderLeft: '4px solid var(--primary)' }}>
+            <div key={v.id} className="card history-record" style={{ marginBottom: '1rem', borderLeft: '4px solid var(--primary)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--primary)', textTransform: 'uppercase', marginBottom: '4px' }}>
@@ -602,7 +735,7 @@ export default function App() {
               </div>
 
               {/* Ações do histórico */}
-              <div style={{ 
+              <div className="history-actions" style={{
                 display: 'grid', 
                 gridTemplateColumns: 'repeat(3, 1fr)',
                 gap: '0.5rem', 
@@ -624,7 +757,7 @@ export default function App() {
                   <Share2 size={15} /> Compartilhar PDF
                 </button>
                 <button 
-                  onClick={() => { setVistoria(structuredClone(v)); setStarted(true); setFormError(''); setNotice(''); setShowHistory(false); setStep(v.tipo_vistoria === 'Auditoria Ambiental' ? 6 : 0); }}
+                  onClick={() => editSaved(v)}
                   className="secondary outline"
                   disabled={Boolean(v.portal_status && v.portal_status !== 'returned')}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.8rem', padding: '8px 4px' }}
@@ -642,14 +775,25 @@ export default function App() {
   }
 
   return (
-    <div className="fade-in">
+    <div className="fade-in inspection-page">
       <Header hasUnsavedChanges={hasWork} />
       
-      <div style={{ marginBottom: '1rem' }}>
+      <div className="inspection-actions" style={{ marginBottom: '1rem' }}>
         <button className="secondary" onClick={startNew} disabled={isSaving}><Plus size={18} /> Nova Vistoria</button>
+        <button className="secondary" onClick={() => pauseDraft()} disabled={!hasWork}>Pausar Vistoria</button>
+        <p role="status">{draftStatus}</p>
+        {draftError && <div role="alert">{draftError}<button onClick={() => { void persistDraft().catch(() => undefined); }}>Tentar salvar rascunho novamente</button></div>}
         {vistoria.id && <p role="status">Editando vistoria salva. A data e a hora originais serão preservadas. Para outro atendimento, toque em Nova Vistoria.</p>}
         {formError && <p role="alert" style={{ color: 'var(--error)' }}>{formError}</p>}
       </div>
+      {started && step !== 0 && step !== 6 && services.length > 0 && <EvidenceList entries={evidence}
+        onNew={() => {
+          const service = services[0];
+          const entry: PhotoEvidence = { id: crypto.randomUUID(), service, point: '', stage: 'initial', image: '', timestamp: '', timeOrigin: 'attachment' };
+          handleUpdate('evidencia_em_edicao', changePoint(entry, service, pointsFor(service)[0]));
+          window.scrollTo(0, 0);
+        }}
+        onEdit={row => { handleUpdate('evidencia_em_edicao', { ...row }); window.scrollTo(0, 0); }} />}
       {/* PASSO 0: DADOS INICIAIS */}
       {step === 0 && (
         <motion.div initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }}>
@@ -794,7 +938,7 @@ export default function App() {
                     <input 
                       type="text" 
                       placeholder="Ex: A25S12345" 
-                      value={vistoria.dados_gerais?.serial_medidor_agua || ''} 
+                      autoCapitalize="characters" autoCorrect="off" value={(vistoria.dados_gerais?.serial_medidor_agua || '').toUpperCase()}
                       onChange={e => handleUpdate('dados_gerais.serial_medidor_agua', e.target.value.toUpperCase())}
                       style={{ textTransform: 'uppercase', marginBottom: 0 }}
                     />
@@ -806,7 +950,7 @@ export default function App() {
                       inputMode="numeric"
                       placeholder="Ex: 98765432" 
                       value={vistoria.dados_gerais?.serial_transmissor_agua || ''} 
-                      onChange={e => handleUpdate('dados_gerais.serial_transmissor_agua', e.target.value.replace(/\D/g, ''))}
+                      onChange={e => { if (acceptTransmitter(vistoria.dados_gerais?.serial_transmissor_agua || '', e.target.value)) handleUpdate('dados_gerais.serial_transmissor_agua', e.target.value); }}
                       style={{ marginBottom: 0 }}
                     />
                   </div>
@@ -820,7 +964,7 @@ export default function App() {
                     <input 
                       type="text" 
                       placeholder="Ex: Q25S98765" 
-                      value={vistoria.dados_gerais?.serial_medidor_aq || ''} 
+                      autoCapitalize="characters" autoCorrect="off" value={(vistoria.dados_gerais?.serial_medidor_aq || '').toUpperCase()}
                       onChange={e => handleUpdate('dados_gerais.serial_medidor_aq', e.target.value.toUpperCase())}
                       style={{ textTransform: 'uppercase', marginBottom: 0 }}
                     />
@@ -832,7 +976,7 @@ export default function App() {
                       inputMode="numeric"
                       placeholder="Ex: 88765432" 
                       value={vistoria.dados_gerais?.serial_transmissor_aq || ''} 
-                      onChange={e => handleUpdate('dados_gerais.serial_transmissor_aq', e.target.value.replace(/\D/g, ''))}
+                      onChange={e => { if (acceptTransmitter(vistoria.dados_gerais?.serial_transmissor_aq || '', e.target.value)) handleUpdate('dados_gerais.serial_transmissor_aq', e.target.value); }}
                       style={{ marginBottom: 0 }}
                     />
                   </div>
@@ -846,7 +990,7 @@ export default function App() {
                     <input 
                       type="text" 
                       placeholder="Ex: G25S77777" 
-                      value={vistoria.dados_gerais?.serial_medidor_gas || ''} 
+                      autoCapitalize="characters" autoCorrect="off" value={(vistoria.dados_gerais?.serial_medidor_gas || '').toUpperCase()}
                       onChange={e => handleUpdate('dados_gerais.serial_medidor_gas', e.target.value.toUpperCase())}
                       style={{ textTransform: 'uppercase', marginBottom: 0 }}
                     />
@@ -858,7 +1002,7 @@ export default function App() {
                       inputMode="numeric"
                       placeholder="Ex: 77765432" 
                       value={vistoria.dados_gerais?.serial_transmissor_gas || ''} 
-                      onChange={e => handleUpdate('dados_gerais.serial_transmissor_gas', e.target.value.replace(/\D/g, ''))}
+                      onChange={e => { if (acceptTransmitter(vistoria.dados_gerais?.serial_transmissor_gas || '', e.target.value)) handleUpdate('dados_gerais.serial_transmissor_gas', e.target.value); }}
                       style={{ marginBottom: 0 }}
                     />
                   </div>
@@ -879,7 +1023,7 @@ export default function App() {
             }}>
               Iniciar Vistoria <ChevronRight size={18} />
             </button>
-            <button onClick={() => setShowHistory(true)} className="secondary" style={{ marginTop: '0.75rem' }}>
+            <button onClick={() => pauseDraft(true)} className="secondary" style={{ marginTop: '0.75rem' }}>
               Ver Histórico
             </button>
           </div>
@@ -1738,8 +1882,8 @@ export default function App() {
                     <input 
                       type="text" 
                       placeholder="Ex: AF-123456" 
-                      value={vistoria.dados_gerais?.serial_medidor_agua || ''} 
-                      onChange={e => handleUpdate('dados_gerais.serial_medidor_agua', e.target.value)} 
+                      autoCapitalize="characters" autoCorrect="off" value={(vistoria.dados_gerais?.serial_medidor_agua || '').toUpperCase()}
+                      onChange={e => handleUpdate('dados_gerais.serial_medidor_agua', e.target.value.toUpperCase())}
                     />
                   </div>
                 </div>
@@ -1781,8 +1925,8 @@ export default function App() {
                     <input 
                       type="text" 
                       placeholder="Ex: AQ-987654" 
-                      value={vistoria.dados_gerais?.serial_medidor_aq || ''} 
-                      onChange={e => handleUpdate('dados_gerais.serial_medidor_aq', e.target.value)} 
+                      autoCapitalize="characters" autoCorrect="off" value={(vistoria.dados_gerais?.serial_medidor_aq || '').toUpperCase()}
+                      onChange={e => handleUpdate('dados_gerais.serial_medidor_aq', e.target.value.toUpperCase())}
                     />
                   </div>
                 </div>

@@ -1,8 +1,10 @@
+import { Capacitor } from '@capacitor/core';
 import React, { useState, useEffect, useCallback } from 'react';
 import logo from '../assets/logo.png';
-import { Sparkles, RefreshCw, X, CheckCircle2, Zap, AlertCircle, Sun, Moon, Laptop } from 'lucide-react';
+import { Info, RefreshCw, X, CheckCircle2, Zap, AlertCircle, Sun, Moon, Laptop } from 'lucide-react';
 
-const CURRENT_LOCAL_VERSION = '2.8.3';
+const CURRENT_LOCAL_VERSION = '2.9.0';
+const NATIVE_OFFLINE = Capacitor.isNativePlatform();
 
 type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -59,6 +61,7 @@ const Header: React.FC<{ hasUnsavedChanges?: boolean }> = ({ hasUnsavedChanges =
   };
 
   const checkUpdates = useCallback(async (manual = false) => {
+    if (NATIVE_OFFLINE) return;
     setChecking(true);
     try {
       const response = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -88,11 +91,12 @@ const Header: React.FC<{ hasUnsavedChanges?: boolean }> = ({ hasUnsavedChanges =
   }, [checkUpdates]);
 
   const handleOpenModal = () => {
-    checkUpdates(true);
+    if (!NATIVE_OFFLINE) void checkUpdates(true);
     setShowModal(true);
   };
 
   const handleApplyUpdate = async () => {
+    if (NATIVE_OFFLINE) return;
     if (hasUnsavedChanges) {
       alert('Salve a vistoria antes de atualizar. A atualização recarrega o aplicativo e as alterações abertas ainda não foram salvas.');
       return;
@@ -126,95 +130,37 @@ const Header: React.FC<{ hasUnsavedChanges?: boolean }> = ({ hasUnsavedChanges =
   };
 
   const changelogItems = remoteData?.changelog || [
-    'Seletor de Tema: escolha entre Modo Claro, Escuro ou Automático do Sistema',
-    'Transições visuais suaves entre os modos de cor',
-    'Atualização com 1 clique sem bugs ou oscilação de tela',
-    'Nomenclatura técnica de engenharia: AF (Água Fria), AQ (Água Quente) e Gás',
-    'Combinações completas de utilidades (AF, AQ, Gás, AF e AQ, AF e Gás, etc.)',
-    'Novo fluxo especializado para Troca de Equipamentos (Medidor, Transmissor ou Completa)'
+    'Ficha fotográfica por ponto e procedimento',
+    'Leitura da fase em m³ e resultado do teste em litros',
+    'Temperaturas do aquecedor e do teste de gás em °C',
+    'Nova organização do laudo e das fotos da vistoria'
   ];
 
   return (
     <>
-      <header style={{ 
-        backgroundColor: 'var(--header-bg)',
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'space-between', 
-        padding: '0.6rem 1rem',
-        boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
-        margin: '-1rem -1rem 1.5rem -1rem',
-        position: 'sticky',
-        top: 0,
-        zIndex: 100,
-        transition: 'background-color 0.25s ease'
-      }}>
-        {/* Logo Ecowave */}
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <img 
-            src={logo} 
-            alt="Ecowave Logo" 
-            style={{ 
-              height: '38px', 
-              width: 'auto',
-              display: 'block'
-            }} 
-          />
+      <header className="brand-header">
+        <div className="brand-title">
+          <img src={logo} alt="Ecowave" />
+          <span>Vistorias</span>
         </div>
-        
-        {/* Controles no Topo Direito: Tema + Atualizações */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {/* Botão Seletor de Tema */}
+        <div className="brand-controls">
           <button
+            type="button"
+            className="brand-control"
             onClick={cycleTheme}
-            style={{
-              backgroundColor: 'var(--surface)',
-              color: 'var(--text)',
-              border: '1px solid var(--border)',
-              padding: '6px 10px',
-              borderRadius: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '0.75rem',
-              fontWeight: '500',
-              cursor: 'pointer',
-              margin: 0,
-              width: 'auto',
-              transition: 'all 0.2s ease'
-            }}
-            title={`Tema: ${theme === 'system' ? 'Automático (Sistema)' : theme === 'light' ? 'Claro' : 'Escuro'}`}
+            aria-label={`Alterar tema. Tema atual: ${theme === 'system' ? 'automático' : theme === 'light' ? 'claro' : 'escuro'}`}
+            title="Alterar tema"
           >
-            {theme === 'system' && <Laptop size={14} color="var(--primary)" />}
-            {theme === 'light' && <Sun size={14} color="#f59e0b" />}
-            {theme === 'dark' && <Moon size={14} color="#60a5fa" />}
-            <span>{theme === 'system' ? 'Auto' : theme === 'light' ? 'Claro' : 'Escuro'}</span>
+            {theme === 'system' ? <Laptop size={19} /> : theme === 'light' ? <Sun size={19} /> : <Moon size={19} />}
           </button>
-
-          {/* Botão de Atualizações com status */}
-          <button 
+          <button
+            type="button"
+            className={`brand-control brand-version${hasNewUpdate ? ' update-available' : ''}`}
             onClick={handleOpenModal}
-            className={hasNewUpdate ? 'update-badge-glow' : ''}
-            style={{
-              backgroundColor: hasNewUpdate ? '#10b981' : 'rgba(45, 138, 60, 0.1)',
-              color: hasNewUpdate ? '#ffffff' : 'var(--primary)',
-              border: hasNewUpdate ? 'none' : '1px solid rgba(45, 138, 60, 0.25)',
-              padding: '6px 12px',
-              borderRadius: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '0.75rem',
-              fontWeight: '600',
-              cursor: 'pointer',
-              margin: 0,
-              width: 'auto',
-              transition: 'all 0.3s ease'
-            }}
-            title="Verificar Atualizações"
+            aria-label={hasNewUpdate ? 'Abrir nova atualização' : `Informações da versão ${CURRENT_LOCAL_VERSION}`}
           >
-            <Sparkles size={14} color={hasNewUpdate ? '#ffffff' : 'var(--primary)'} />
-            <span>{hasNewUpdate ? 'Nova Versão!' : `v${CURRENT_LOCAL_VERSION}`}</span>
+            <Info size={17} />
+            <span>{hasNewUpdate ? 'Atualizar' : `v${CURRENT_LOCAL_VERSION}`}</span>
           </button>
         </div>
       </header>
@@ -255,6 +201,7 @@ const Header: React.FC<{ hasUnsavedChanges?: boolean }> = ({ hasUnsavedChanges =
             {!updating && (
               <button 
                 onClick={() => setShowModal(false)}
+                aria-label="Fechar atualizações"
                 style={{
                   position: 'absolute',
                   top: '16px',
@@ -268,7 +215,7 @@ const Header: React.FC<{ hasUnsavedChanges?: boolean }> = ({ hasUnsavedChanges =
                   margin: 0
                 }}
               >
-                <X size={20} />
+                <X size={20} aria-hidden="true" />
               </button>
             )}
 
@@ -327,8 +274,8 @@ const Header: React.FC<{ hasUnsavedChanges?: boolean }> = ({ hasUnsavedChanges =
               }}>
                 <CheckCircle2 size={20} color="#10b981" style={{ flexShrink: 0 }} />
                 <div>
-                  <strong style={{ display: 'block' }}>Aplicativo 100% Atualizado!</strong>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Você já está usando a versão mais recente (v{CURRENT_LOCAL_VERSION}).</span>
+                  <strong style={{ display: 'block' }}>Versão instalada</strong>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Ecowave Vistorias {CURRENT_LOCAL_VERSION}.</span>
                 </div>
               </div>
             )}
