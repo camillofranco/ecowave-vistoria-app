@@ -1,11 +1,10 @@
 {
-  "version": "2.9.0",
-  "releaseDate": "07/12/2026",
-  "title": "Fotos por ponto e laudo técnico",
+  "version": "2.10.0",
+  "releaseDate": "08/12/2026",
+  "title": "Acesso da equipe Android",
   "changelog": [
-    "Registro fotográfico por ponto e procedimento",
-    "Leituras antes e após, resultado em litros e temperaturas em °C",
-    "Observação opcional para os demais pontos de consumo",
-    "Nova identidade visual Ecowave no aplicativo e no laudo"
+    "O técnico entra com sua conta individual do Ecowave Vistorias.",
+    "O aparelho pode trabalhar até 24 horas desde a última verificação online. A reconexão verifica novamente a autorização.",
+    "A administração pode suspender ou reativar uma conta pelo painel Equipe Android."
   ]
 }

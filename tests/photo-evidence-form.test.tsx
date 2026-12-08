@@ -1,8 +1,9 @@
+import { db, fieldTestUser } from './workspace';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
-import { db, type Vistoria } from '../src/db/database';
+import type { Vistoria } from '../src/db/database';
 import type { PhotoEvidence } from '../src/utils/evidence';
 
 vi.mock('../src/components/Header', () => ({ default: () => null }));
@@ -32,7 +33,7 @@ async function openEditing(entry: PhotoEvidence) {
     key: 'active', started: true, step: 1, paused: true, updatedAt: Date.now(),
     vistoria: { ...original, id: undefined, condominio: 'Residencial Aurora', evidencias: [water], evidencia_em_edicao: entry },
   });
-  render(<App/>);
+  render(<App ownerId={fieldTestUser}/>);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Retomar Vistoria' }));
   await screen.findByRole('heading', { name: 'Registro fotográfico' });

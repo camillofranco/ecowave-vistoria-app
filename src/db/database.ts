@@ -222,7 +222,7 @@ export class EcowaveDatabase extends Dexie {
   vistorias!: Table<Vistoria>;
   rascunhos!: Table<DraftSnapshot, string>;
 
-  constructor(name = 'EcowaveDatabase') {
+  constructor(name: string) {
     super(name);
     this.version(4).stores({
       vistorias: '++id, data, condominio, tecnico, unidade, createdAt'
@@ -234,4 +234,16 @@ export class EcowaveDatabase extends Dexie {
   }
 }
 
-export const db = new EcowaveDatabase();
+// Keep the account fixed on each handle, including writes already queued during sign-out.
+let recent: { owner: string; database: EcowaveDatabase } | undefined;
+
+export function databaseForAccount(ownerId: string): EcowaveDatabase {
+  const owner = ownerId.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(owner)) {
+    throw new Error('A identidade da conta de campo é inválida.');
+  }
+  if (recent?.owner !== owner) {
+    recent = { owner, database: new EcowaveDatabase('EcowaveVistorias-conta-' + owner) };
+  }
+  return recent.database;
+}
