@@ -38,7 +38,8 @@ test('finalizar duas vistorias novas não sobrescreve registro, data, foto ou as
 test('editar conserva data original; Nova Vistoria não reutiliza id',async({page})=>{
  await enterFieldApp(page);await start(page);await page.getByLabel(/^Observações e parecer técnico/).fill('Original');await page.getByRole('button',{name:'Finalizar Vistoria'}).click();
  await expect(page.getByRole('heading',{name:'Histórico de Vistorias'})).toBeVisible();const old=(await records(page))[0];
- await page.getByRole('button',{name:'Editar',exact:true}).click();await expect(page.getByRole('status')).toContainText('Editando');
+ await page.getByRole('button',{name:'Editar',exact:true}).click();
+ await expect(page.getByRole('status').filter({ hasText: 'Editando vistoria salva' })).toBeVisible();
  await expect(page.locator('input[type=date]')).toHaveValue(old.data);
  page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Nova Vistoria',exact:true}).click();
  await start(page,'202');await page.getByLabel(/^Observações e parecer técnico/).fill('Novo');await page.getByRole('button',{name:'Finalizar Vistoria'}).click();await expect(page.getByRole('heading',{name:'Histórico de Vistorias'})).toBeVisible();expect(await records(page)).toHaveLength(2);
