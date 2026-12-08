@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import logo from '../assets/logo.png';
 import { Info, RefreshCw, X, Sun, Moon, Laptop } from 'lucide-react';
 
-const CURRENT_LOCAL_VERSION = '2.9.0';
+const CURRENT_LOCAL_VERSION = '2.10.0';
 const NATIVE_OFFLINE = Capacitor.isNativePlatform();
 
 type ThemeMode = 'system' | 'light' | 'dark';

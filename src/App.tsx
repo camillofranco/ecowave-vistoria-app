@@ -1,11 +1,13 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import Header from './components/Header';
 import CameraInput from './components/CameraInput';
 import ReplacementForm from './components/ReplacementForm';
 import SignatureInput from './components/SignatureInput';
 import InspectionNotes from './components/InspectionNotes';
 import StopwatchTimer from './components/StopwatchTimer';
-import { db, type DraftSnapshot } from './db/database';
+import { databaseForAccount, type DraftSnapshot } from './db/database';
+import type { InspectionWorkspaceProps } from './db/accountArchive';
+import LegacyArchive from './components/LegacyArchive';
 import { DraftWriter } from './db/drafts';
 import type { 
   Vistoria, 
@@ -39,7 +41,7 @@ import { generateAuditPDF } from './utils/auditPdf';
 import AuditForm, { initialAudit, auditReadyForReview } from './components/AuditForm';
 import { PortalAccount, PortalSend } from './components/PortalIntegration';
 import type { User } from '@supabase/supabase-js';
-import { portalClient } from './services/portal';
+import { portalClient, selectPortalWorkspace, releasePortalWorkspace } from './services/portal';
 import { format } from 'date-fns';
 import { Capacitor } from '@capacitor/core';
 import logoImg from './assets/logo.png';
@@ -180,7 +182,27 @@ const newVistoria = (): Partial<Vistoria> => ({
   dados_gerais: { sistema_aquecimento: false, relogio_parado_verificado: false, verificacoes_internas: [] }
 });
 
-export default function App() {
+export default function App(props: InspectionWorkspaceProps) {
+  return <>
+    {props.account && <div className="field-account"><span>{props.account.usuario}</span>
+      <button type="button" className="secondary" onClick={props.onSignOut}>Sair da vistoria</button></div>}
+    <InspectionWorkspace key={props.ownerId} {...props} />
+  </>;
+}
+
+function InspectionWorkspace({ ownerId, verifyLegacyAdmin, accessValid, account }: InspectionWorkspaceProps) {
+  const [db] = useState(() => databaseForAccount(ownerId));
+  const mounted = useRef(false);
+  const workspaceOpen = () => mounted.current && (accessValid?.() ?? true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useLayoutEffect(() => {
+    if (!account?.isAdmin) return;
+    selectPortalWorkspace(ownerId);
+    return () => releasePortalWorkspace(ownerId);
+  }, [ownerId, account?.isAdmin]);
   const [step, setStep] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
@@ -197,7 +219,7 @@ export default function App() {
   const [draftStatus, setDraftStatus] = useState('Recuperando rascunho…');
   const [draftError, setDraftError] = useState('');
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
-  const draftWriter = useRef(new DraftWriter());
+  const draftWriter = useRef(new DraftWriter(db));
   const suspended = useRef(false);
   const pristine = useRef(vistoria);
   const statusRevision = useRef(0);
@@ -581,18 +603,21 @@ export default function App() {
   };
 
   // Função para VISUALIZAR o Relatório em PDF com o leitor nativo do celular
-  const handlePreviewPDF = async (v: Partial<Vistoria>) => {
+  const handlePreviewPDF = async (v: Partial<Vistoria>, confirmLegacy?: () => Promise<boolean>) => {
     try {
       setIsLoadingPreview(true);
 
       const base64Data = v.tipo_vistoria === 'Auditoria Ambiental' ? await generateAuditPDF(v as Vistoria) : await generatePDF(v as Vistoria, logoImg);
       const pdfFileName = reportFilename(v);
 
+      if (confirmLegacy && !await confirmLegacy()) return;
+      if (!workspaceOpen()) return;
       if (Capacitor.isNativePlatform()) {
         const { Filesystem, Directory } = await import('@capacitor/filesystem');
         const { Share } = await import('@capacitor/share');
         try {
-          const savedPdf = await Filesystem.writeFile({ path: pdfFileName, data: base64Data, directory: Directory.Cache });
+          const savedPdf = await Filesystem.writeFile({ path: 'laudos/' + ownerId + '/' + crypto.randomUUID() + '/' + pdfFileName, data: base64Data, directory: Directory.Cache, recursive: true });
+          if (!workspaceOpen()) return;
           await Share.share({
             title: `Laudo Técnico Ecowave - ${v.condominio || ''}`,
             files: [savedPdf.uri],
@@ -619,6 +644,7 @@ export default function App() {
       const link = document.createElement('a');
       link.href = blobUrl;
       link.download = pdfFileName;
+      if (!workspaceOpen()) { URL.revokeObjectURL(blobUrl); return; }
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -637,11 +663,13 @@ export default function App() {
       const base64Data = v.tipo_vistoria === 'Auditoria Ambiental' ? await generateAuditPDF(v) : await generatePDF(v, logoImg);
       const pdfFileName = reportFilename(v);
 
+      if (!workspaceOpen()) return;
       if (Capacitor.isNativePlatform()) {
         const { Filesystem, Directory } = await import('@capacitor/filesystem');
         const { Share } = await import('@capacitor/share');
         try {
-          const savedPdf = await Filesystem.writeFile({ path: pdfFileName, data: base64Data, directory: Directory.Cache });
+          const savedPdf = await Filesystem.writeFile({ path: 'laudos/' + ownerId + '/' + crypto.randomUUID() + '/' + pdfFileName, data: base64Data, directory: Directory.Cache, recursive: true });
+          if (!workspaceOpen()) return;
           await Share.share({
             title: `Laudo Técnico Ecowave - ${v.condominio || ''}`,
             text: `Relatório Técnico de Vistoria: ${v.condominio || ''} - Bloco ${v.bloco || ''} Unidade ${v.unidade || ''}`,
@@ -668,6 +696,7 @@ export default function App() {
       const link = document.createElement('a');
       link.href = blobUrl;
       link.download = pdfFileName;
+      if (!workspaceOpen()) { URL.revokeObjectURL(blobUrl); return; }
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -714,8 +743,9 @@ export default function App() {
         {notice && <p role="status" className="card">{notice}</p>}
         {draftError && <p role="alert">{draftError}</p>}
         <button onClick={startNew} style={{ marginBottom: '1rem' }}><Plus size={18} /> Nova Vistoria</button>
-        <PortalAccount user={portalUser} onUser={setPortalUser} />
+        {account?.isAdmin && <PortalAccount user={portalUser} onUser={setPortalUser} />}
         
+        {verifyLegacyAdmin && <LegacyArchive verifyAdmin={verifyLegacyAdmin} preview={handlePreviewPDF} />}
         {vistoriasSalvas.length === 0 ? (
           <p style={{ color: 'var(--text-muted)', textAlign: 'center' }}>Nenhuma vistoria salva.</p>
         ) : (
@@ -783,7 +813,7 @@ export default function App() {
                 </button>
               </div>
 
-              <PortalSend v={v} user={portalUser} onSynced={loadHistory} />
+              {account?.isAdmin && <PortalSend database={db} accessValid={workspaceOpen} v={v} user={portalUser} onSynced={loadHistory} />}
             </div>
           ))
         )}

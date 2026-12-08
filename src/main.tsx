@@ -2,11 +2,11 @@ import { StrictMode } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.tsx'
+import TeamAccess from './components/TeamAccess'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <TeamAccess />
   </StrictMode>,
 )
 

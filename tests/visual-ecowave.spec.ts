@@ -1,3 +1,4 @@
+import { enterFieldApp } from './fieldLogin';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -44,10 +45,11 @@ test('preserva histórico e registra e compartilha a vistoria de água e gás co
     return route.continue();
   });
   await page.clock.setFixedTime(new Date('2026-12-07T12:12:00Z'));
-  await page.goto('/');
+  await enterFieldApp(page);
   await expect(page.getByPlaceholder('Nome do Condomínio')).toBeVisible();
   const legacy = await page.evaluate(async () => {
-    const { db } = await import('/src/db/database.ts');
+    const { databaseForAccount } = await import('/src/db/database.ts');
+    const db = databaseForAccount('11111111-1111-4111-8111-111111111111');
     const id = await db.vistorias.add({
       data: '2026-11-13', hora: '11:00', condominio: 'Histórico anterior', bloco: 'B', unidade: '101',
       tecnico: 'Técnico de teste', tipo_vistoria: 'Geral', subtipo_vistoria: 'AF',
@@ -128,7 +130,8 @@ test('preserva histórico e registra e compartilha a vistoria de água e gás co
   await page.getByRole('button', { name: 'Finalizar Vistoria' }).click();
   await expect(page.getByRole('heading', { name: 'Histórico de Vistorias' })).toBeVisible();
   const previous = await page.evaluate(async id => {
-    const { db } = await import('/src/db/database.ts');
+    const { databaseForAccount } = await import('/src/db/database.ts');
+    const db = databaseForAccount('11111111-1111-4111-8111-111111111111');
     return db.vistorias.get(id);
   }, legacy.id);
   expect(previous).toEqual(legacy);

@@ -14,7 +14,13 @@ O PDF produzido no aparelho é um registro de campo; a validação profissional 
 
 Vistorias ainda não enviadas ficam apenas no IndexedDB do aparelho. Limpar dados do navegador ou desinstalar o app pode apagá-las.
 
-## Android 2.9.0 · build 33
+## Android 2.10.0 · build 34
+
+O acesso à ficha, ao histórico e ao PDF requer uma conta individual da equipe Android. O primeiro login usa internet. Cada autorização online permite até 24 horas de operação sem conexão. Ao reconectar, o app consulta novamente a situação da conta. Depois de 24 horas sem validação, ele bloqueia o acesso local até que o técnico se conecte.
+
+O administrador cria usuários, redefine senhas e suspende ou reativa o acesso em **Equipe Android**, disponível pelo atalho no iPhone. O técnico entra com usuário e senha diretamente no APK. Os dois históricos, de Android e iPhone, são independentes. Uma instalação antiga que funcione inteiramente offline precisa ser atualizada nos aparelhos da equipe para receber esse controle. PDFs já compartilhados ficam com os respectivos destinatários.
+
+### Compatibilidade com a versão anterior
 
 Esta edição usa o mesmo identificador Android e a mesma origem de armazenamento das versões 2.8.3 e 2.8.4 de recuperação. Para atualizar uma delas, abra o APK sobre o aplicativo instalado. O pacote anterior que usa GitHub Pages tem um identificador próprio e continua com o seu histórico separado.
 

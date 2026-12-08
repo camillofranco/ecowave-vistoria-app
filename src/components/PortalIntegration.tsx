@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { db, type Vistoria } from '../db/database';
+import type { EcowaveDatabase, Vistoria } from '../db/database';
 import {
   listPortalCondominiums, listPortalUnits, portalClient, portalConfigured,
   submitInspection, type PortalCondo, type PortalUnit,
@@ -48,7 +48,8 @@ function normalized(value: string | undefined) {
     .trim().replace(/\s+/g, ' ').toLocaleUpperCase('pt-BR');
 }
 
-export function PortalSend({ v, user, onSynced }: {
+export function PortalSend({ database, v, user, onSynced, accessValid }: {
+  database: EcowaveDatabase; accessValid: () => boolean;
   v: Vistoria; user: User | null; onSynced: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,7 +92,7 @@ export function PortalSend({ v, user, onSynced }: {
   const selectedUnit = units.find(u => u.id === unitId);
 
   async function send() {
-    if (!v.id || !selectedCondo || !selectedUnit || !confirmed) return;
+    if (!accessValid() || !user || !v.id || !selectedCondo || !selectedUnit || !confirmed) return;
     setBusy(true); setError(''); setReceipt('');
     try {
       const canonical: Vistoria = {
@@ -99,8 +100,8 @@ export function PortalSend({ v, user, onSynced }: {
         unidade: selectedUnit.unit_number, portal_unit_id: selectedUnit.id,
         inspection_uid: v.inspection_uid || crypto.randomUUID(),
       };
-      const result = await submitInspection(canonical, selectedCondo.id, selectedUnit.id);
-      await db.vistorias.put({ ...canonical, portal_inspection_id: result.id,
+      const result = await submitInspection(canonical, selectedCondo.id, selectedUnit.id, { userId: user.id, accessValid });
+      await database.vistorias.put({ ...canonical, portal_inspection_id: result.id,
         portal_status: result.status, portal_synced_at: new Date().toISOString() });
       setReceipt(`Recebido no portal: ${result.id}. Estado: ${result.status}.`);
       await onSynced();

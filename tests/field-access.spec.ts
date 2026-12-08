@@ -1,0 +1,57 @@
+import { expect, test } from '@playwright/test';
+import { enterFieldApp, fillLogin, installFieldRoutes } from './fieldLogin';
+
+test('exige autorização online, separa conta de campo do Portal e revoga ao reconectar', async ({ page }) => {
+  const field = await installFieldRoutes(page);
+  field.enabled = false;
+  await page.goto('/');
+  await fillLogin(page);
+  await expect(page.getByRole('alert')).toContainText('Acesso não autorizado');
+  await expect(page.getByPlaceholder('Nome do Condomínio')).toHaveCount(0);
+  field.enabled = true;
+  await fillLogin(page);
+  await expect(page.getByPlaceholder('Nome do Condomínio')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Portal/i })).toHaveCount(0);
+  await page.getByPlaceholder('Nome do Condomínio').fill('Rascunho residencial');
+  await expect(page.getByText('Rascunho salvo no aparelho.', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Retomar Vistoria' }).click();
+  await expect(page.getByPlaceholder('Nome do Condomínio')).toHaveValue('Rascunho residencial');
+  field.available = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await expect(page.getByText(/Acesso offline disponível/)).toBeVisible();
+  field.available = true; field.enabled = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByRole('alert')).toContainText('encerrado');
+  await expect(page.getByPlaceholder('Nome do Condomínio')).toHaveCount(0);
+  field.available = false;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Acesso da equipe' })).toBeVisible();
+  field.available = true; field.enabled = true;
+  await fillLogin(page);
+  await page.getByRole('button', { name: 'Retomar Vistoria' }).click();
+  await expect(page.getByPlaceholder('Nome do Condomínio')).toHaveValue('Rascunho residencial');
+  await page.getByRole('button', { name: 'Sair da vistoria' }).click();
+  await expect(page.getByRole('heading', { name: 'Acesso da equipe' })).toBeVisible();
+  await expect.poll(() => field.logouts).toBe(1);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Acesso da equipe' })).toBeVisible();
+});
+
+test('bloqueia ao completar 24h sem validar, inclusive após reabrir offline', async ({ page }) => {
+  const start = new Date('2026-12-08T11:00:00Z');
+  await page.clock.install({ time: start });
+  const field = await enterFieldApp(page);
+  field.available = false;
+  await page.clock.setSystemTime(new Date(start.getTime() + 23 * 3_600_000));
+  await page.reload();
+  await expect(page.getByText(/Acesso offline disponível/)).toBeVisible();
+  await page.clock.fastForward(3_600_001);
+  await expect(page.getByRole('heading', { name: 'Acesso da equipe' })).toBeVisible();
+  await expect(page.getByPlaceholder('Nome do Condomínio')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('24 horas');
+  field.available = true;
+  await page.getByRole('button', { name: 'Validar novamente' }).click();
+  await expect(page.getByPlaceholder('Nome do Condomínio')).toBeVisible();
+});
