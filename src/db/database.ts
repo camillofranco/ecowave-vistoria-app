@@ -1,3 +1,4 @@
+import type { PhotoEvidence } from "../utils/evidence";
 import Dexie, { type Table } from 'dexie';
 
 export interface ImagemVistoria {
@@ -169,6 +170,8 @@ export interface TrocaEquipamentoItem {
 }
 
 export interface Vistoria {
+  evidencias?: PhotoEvidence[];
+  evidencia_em_edicao?: PhotoEvidence;
   id?: number;
   inspection_uid?: string;
   portal_unit_id?: string;
@@ -198,6 +201,7 @@ export interface Vistoria {
   testes: TesteLeitura[];
   ponto_consumo?: PontoConsumo;
   dados_gerais: DadosGerais;
+  constatacao_tecnica?: string;
   parecer_tecnico: string;
   assinatura_cliente?: string;
   assinatura_tecnico?: string;
@@ -205,15 +209,41 @@ export interface Vistoria {
   createdAt: number;
 }
 
+export interface DraftSnapshot {
+  key: "active";
+  vistoria: Partial<Vistoria>;
+  step: number;
+  started: boolean;
+  paused: boolean;
+  updatedAt: number;
+}
+
 export class EcowaveDatabase extends Dexie {
   vistorias!: Table<Vistoria>;
+  rascunhos!: Table<DraftSnapshot, string>;
 
-  constructor() {
-    super('EcowaveDatabase');
+  constructor(name: string) {
+    super(name);
     this.version(4).stores({
       vistorias: '++id, data, condominio, tecnico, unidade, createdAt'
+    });
+    this.version(5).stores({
+      vistorias: '++id, data, condominio, tecnico, unidade, createdAt',
+      rascunhos: 'key, updatedAt'
     });
   }
 }
 
-export const db = new EcowaveDatabase();
+// Keep the account fixed on each handle, including writes already queued during sign-out.
+let recent: { owner: string; database: EcowaveDatabase } | undefined;
+
+export function databaseForAccount(ownerId: string): EcowaveDatabase {
+  const owner = ownerId.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(owner)) {
+    throw new Error('A identidade da conta de campo é inválida.');
+  }
+  if (recent?.owner !== owner) {
+    recent = { owner, database: new EcowaveDatabase('EcowaveVistorias-conta-' + owner) };
+  }
+  return recent.database;
+}

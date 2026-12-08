@@ -1,12 +1,10 @@
 {
-  "version": "2.8.3",
-  "releaseDate": "13/11/2026",
-  "title": "Finalização e início de novas vistorias",
+  "version": "2.10.0",
+  "releaseDate": "08/12/2026",
+  "title": "Acesso da equipe Android",
   "changelog": [
-    "Finalização com confirmação no histórico e proteção contra toques repetidos",
-    "Nova Vistoria cria atendimento independente com data e hora atuais",
-    "Assinaturas preservadas ao girar a tela, sem acumular eventos",
-    "Validação visível e formulário preservado em caso de falha ao salvar",
-    "Atualização bloqueada enquanto houver alterações não salvas"
+    "O técnico entra com sua conta individual do Ecowave Vistorias.",
+    "O aparelho pode trabalhar até 24 horas desde a última verificação online. A reconexão verifica novamente a autorização.",
+    "A administração pode suspender ou reativar uma conta pelo painel Equipe Android."
   ]
 }

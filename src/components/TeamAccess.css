@@ -1,0 +1,15 @@
+.field-access { display: grid; align-items: center; justify-items: center; min-height: 90dvh; }
+.field-access-panel { width: min(100%, 25rem); }
+.field-brand { display: flex; align-items: center; gap: .8rem; margin-bottom: 2.25rem; }
+.field-brand img { width: 3.5rem; height: 3.5rem; border-radius: 12px; }
+.field-brand strong, .field-brand span { display: block; }
+.field-brand strong { font-size: 1.6rem; color: var(--title); }
+.field-brand span, .field-access-panel > p, .field-offline { color: var(--text-muted); }
+.field-access form { display: grid; gap: .55rem; }
+.field-access form input { margin-bottom: .55rem; }
+.field-access form button { margin-top: .5rem; }
+.field-access [role=alert] { color: var(--error); }
+.field-offline { font-size: .85rem; padding-inline: 1rem; text-align: center; }
+.field-account { display: flex; justify-content: flex-end; gap: .65rem; align-items: center; margin-bottom: .5rem; font-size: .85rem; }
+.field-account span { overflow-wrap: anywhere; }
+.field-account button { width: auto; min-height: 44px; padding-block: .25rem; }

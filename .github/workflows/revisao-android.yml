@@ -1,0 +1,46 @@
+name: Revisão do Android
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'android/**'
+      - 'public/**'
+      - 'tests/**'
+      - 'index.html'
+      - 'capacitor.config.ts'
+      - 'package*.json'
+      - '.github/workflows/revisao-android.yml'
+permissions:
+  contents: read
+concurrency:
+  group: revisao-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:integration
+      - run: npm run mobile:build
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: bash ./gradlew --no-daemon :app:assembleDebug
+        working-directory: android
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --output=test-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: revisao-visual
+          path: test-results
+          retention-days: 7

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">EcoWave Vistoria</string>
-    <string name="title_activity_main">EcoWave Vistoria</string>
-    <string name="package_name">com.ecowave.vistoria</string>
-    <string name="custom_url_scheme">com.ecowave.vistoria</string>
+    <string name="app_name">Ecowave Vistorias</string>
+    <string name="title_activity_main">Ecowave Vistorias</string>
+    <string name="package_name">com.ecowave.vistoria.recuperacao</string>
+    <string name="custom_url_scheme">com.ecowave.vistoria.recuperacao</string>
 </resources>

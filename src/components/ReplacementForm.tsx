@@ -1,3 +1,4 @@
+import { acceptTransmitter } from '../utils/evidence';
 import CameraInput from './CameraInput';
 import type { TrocaEquipamentoItem } from '../db/database';
 
@@ -26,11 +27,11 @@ export default function ReplacementForm({ subtipo = 'Troca de Medidor - AF', val
           <h4>{etapa === 'antes' ? 'Antes da troca' : 'Depois da troca'}</h4>
           {equipment !== 'Troca de Transmissor' && <div className="form-group">
             <label htmlFor={`medidor-${utilidade}-${etapa}`}>Série do medidor {etapa === 'antes' ? 'retirado' : 'instalado'}</label>
-            <input id={`medidor-${utilidade}-${etapa}`} value={item[`medidor_${etapa}`] || ''} onChange={e => change(utilidade, `medidor_${etapa}`, e.target.value.toUpperCase())} />
+            <input id={`medidor-${utilidade}-${etapa}`} autoCapitalize="characters" autoCorrect="off" value={(item[`medidor_${etapa}`] || '').toUpperCase()} onChange={e => change(utilidade, `medidor_${etapa}`, e.target.value.toUpperCase())} />
           </div>}
           {equipment !== 'Troca de Medidor' && <div className="form-group">
             <label htmlFor={`transmissor-${utilidade}-${etapa}`}>Série do transmissor {etapa === 'antes' ? 'retirado' : 'instalado'}</label>
-            <input id={`transmissor-${utilidade}-${etapa}`} inputMode="numeric" value={item[`transmissor_${etapa}`] || ''} onChange={e => change(utilidade, `transmissor_${etapa}`, e.target.value.replace(/\D/g, ''))} />
+            <input id={`transmissor-${utilidade}-${etapa}`} inputMode="numeric" value={item[`transmissor_${etapa}`] || ''} onChange={e => { if (acceptTransmitter(item[`transmissor_${etapa}`] || '', e.target.value)) change(utilidade, `transmissor_${etapa}`, e.target.value); }} />
           </div>}
           <div className="form-group">
             <label htmlFor={`leitura-${utilidade}-${etapa}`}>Leitura {etapa === 'antes' ? 'antes' : 'depois'} da troca (m³)</label>

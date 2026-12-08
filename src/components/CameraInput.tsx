@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Camera as CameraIcon, RefreshCw, X } from 'lucide-react';
 
@@ -9,11 +9,18 @@ interface CameraInputProps {
 }
 
 const CameraInput: React.FC<CameraInputProps> = ({ label, onPhotoTaken, initialValue }) => {
-  const [preview, setPreview] = useState<string | undefined>(initialValue);
+  const preview = initialValue;
+  const currentValue = useRef(initialValue);
+  useLayoutEffect(() => { currentValue.current = initialValue; }, [initialValue]);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
 
+  const lifecycle = useRef({ mounted: true, request: 0 });
+  useEffect(() => { const state = lifecycle.current; state.mounted = true; return () => { state.mounted = false; ++state.request; }; }, []);
   const takePhoto = async () => {
+    if (loading) return;
+    const request = ++lifecycle.current.request;
+    const startingValue = initialValue;
     try {
       setLoading(true);
       const image = await Camera.getPhoto({
@@ -29,137 +36,70 @@ const CameraInput: React.FC<CameraInputProps> = ({ label, onPhotoTaken, initialV
         promptLabelPicture: 'Tirar Foto'
       });
 
-      if (image.dataUrl) {
-        setPreview(image.dataUrl);
+      if (lifecycle.current.mounted && request === lifecycle.current.request && currentValue.current === startingValue && image.dataUrl) {
         onPhotoTaken(image.dataUrl);
       }
     } catch (error) {
       console.error('Erro ao capturar foto:', error);
     } finally {
-      setLoading(false);
+      if (lifecycle.current.mounted && request === lifecycle.current.request) setLoading(false);
     }
   };
 
   const clearPhoto = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setPreview(undefined);
+    ++lifecycle.current.request;
+    setLoading(false);
     onPhotoTaken('');
   };
 
   return (
     <div className="form-group">
-      <label>{label}</label>
-      <div 
-        className="photo-container" 
-        onClick={takePhoto}
-        style={{ cursor: 'pointer', border: preview ? '2px solid var(--primary)' : '2px dashed var(--border)' }}
-      >
+      <span className="photo-label">{label}</span>
+      <div className="photo-container">
         {preview ? (
           <>
-            <img 
-              src={preview} 
-              alt="Preview" 
-              className="photo-preview" 
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowModal(true);
-              }}
-            />
-            <div style={{ 
-              position: 'absolute', 
-              top: '8px', 
-              right: '8px', 
-              display: 'flex', 
-              gap: '8px',
-              zIndex: 10
-            }}>
-              <button 
-                onClick={(e) => { e.stopPropagation(); takePhoto(); }}
-                className="secondary"
-                style={{ width: '40px', height: '40px', padding: 0, borderRadius: '50%' }}
-              >
+            <button
+              type="button"
+              className="photo-target"
+              aria-label={`Ampliar foto: ${label}`}
+              onClick={() => setShowModal(true)}
+            >
+              <img src={preview} alt="Preview" className="photo-preview" />
+            </button>
+            <div className="photo-tools">
+              <button type="button" className="secondary" aria-label={`Refazer foto: ${label}`} onClick={takePhoto} disabled={loading}>
                 <RefreshCw size={18} />
               </button>
-              <button 
-                onClick={clearPhoto}
-                className="secondary"
-                style={{ width: '40px', height: '40px', padding: 0, borderRadius: '50%', backgroundColor: 'var(--error)' }}
-              >
-                <X size={18} color="white" />
+              <button type="button" className="secondary photo-remove" aria-label={`Remover foto: ${label}`} onClick={clearPhoto}>
+                <X size={18} />
               </button>
             </div>
           </>
         ) : (
-          <div className="photo-placeholder">
-            <CameraIcon size={32} />
+          <button type="button" className="photo-target photo-placeholder" onClick={takePhoto} disabled={loading} aria-label={`Fotografar: ${label}`}>
+            <CameraIcon size={28} />
             <span>{loading ? 'Abrindo câmera...' : 'Toque para tirar foto'}</span>
-          </div>
+          </button>
         )}
       </div>
 
       {showModal && preview && (
-        <div 
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            width: '100vw',
-            height: '100vh',
-            backgroundColor: 'rgba(15, 23, 42, 0.95)', // Slate 900 escuro com opacidade
-            zIndex: 99999,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            boxSizing: 'border-box'
-          }}
-          onClick={() => setShowModal(false)}
+        <dialog
+          className="photo-dialog"
+          aria-label={label}
+          ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
+          onClose={() => setShowModal(false)}
+          onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
         >
-          <div style={{ position: 'absolute', top: '24px', right: '24px' }}>
-            <button 
-              className="secondary" 
-              style={{ 
-                width: '48px', 
-                height: '48px', 
-                borderRadius: '50%', 
-                backgroundColor: 'rgba(255,255,255,0.15)', 
-                color: 'white', 
-                border: 'none', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center' 
-              }}
-              onClick={() => setShowModal(false)}
-            >
-              <X size={24} />
-            </button>
-          </div>
-          <img 
-            src={preview} 
-            alt="Visualização Ampliada" 
-            style={{ 
-              maxWidth: '100%', 
-              maxHeight: '80vh', 
-              objectFit: 'contain',
-              borderRadius: '8px',
-              border: '2px solid rgba(255,255,255,0.1)',
-              boxShadow: '0 10px 30px rgba(0,0,0,0.5)'
-            }} 
-          />
-          <div style={{ 
-            marginTop: '20px', 
-            color: '#f8fafc', 
-            fontSize: '1rem', 
-            textAlign: 'center', 
-            fontWeight: '600',
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            padding: '8px 16px',
-            borderRadius: '20px'
-          }}>
-            {label}
-          </div>
-        </div>
+          <form method="dialog" className="photo-dialog-actions">
+            <button type="submit" className="photo-close" autoFocus><X size={18} /> Fechar</button>
+          </form>
+          <figure>
+            <img src={preview} alt={label} />
+            <figcaption>{label}</figcaption>
+          </figure>
+        </dialog>
       )}
     </div>
   );
